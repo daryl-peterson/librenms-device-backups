@@ -136,6 +136,19 @@ final class CollectorTest extends TemporaryFilesTestCase {
         Collector::capture($ssh, '', ['profile' => 'dhcp'], $this->path('configuration-and-state.tar.gz'));
     }
 
+    public function testRejectsAnArchiveMissingACustomDnsPath(): void {
+        $tarPath = $this->path('fixture.tar');
+        $tar = new PharData($tarPath);
+        $tar->addFromString('etc/bind/named.conf', '# fixture');
+        $ssh = $this->exec(self::stringContains('etc/bind'), gzencode(file_get_contents($tarPath)));
+        $settings = ['profile' => 'dns', 'paths' => ['/etc/bind', '/srv/dns/zones']];
+
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('missing the selected path /srv/dns/zones');
+
+        Collector::capture($ssh, '', $settings, $this->path('dns.tar.gz'));
+    }
+
     private function dhcpArchive(bool $includeLeases): string {
         $path = $this->path('fixture.tar');
         $tar = new PharData($path);

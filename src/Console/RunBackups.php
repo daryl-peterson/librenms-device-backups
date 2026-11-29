@@ -258,20 +258,31 @@ final class RunBackups extends Command {
     private function backupDevice(Device $device, string $run, #[\SensitiveParameter] string $password, int $reserve, string $archive): array {
         $id = $device->getKey();
         $result = ['device_id' => $id, 'hostname' => $device->hostname, 'status' => 'failed'];
-        $stage = null;
+        $staged = [];
 
         try {
             Archives::checkSpace($run, $reserve);
             $settings = $this->deviceSettings($device);
             $result['profile'] = $settings['profile'];
-            $member = Target::archiveMember($settings['profile']);
-            $stage = "$run/.$id-$member";
+            $captures = Target::captures($settings);
             $ssh = DeviceSshStatus::connect($device, $settings);
-            Collector::capture($ssh, Target::promptName($device, $settings), $settings, $stage);
+            $hostname = Target::promptName($device, $settings);
+            foreach ($captures as $member => $capture) {
+                Archives::checkSpace($run, $reserve);
+                $staged[$member] = "$run/.$id-$member";
+                try {
+                    Collector::capture($ssh, $hostname, $capture, $staged[$member]);
+                } catch (BackupFailure $e) {
+                    if (count($captures) === 1) {
+                        throw $e;
+                    }
+                    throw new BackupFailure("$member: " . $e->getMessage(), previous: $e);
+                }
+            }
             unset($ssh);
 
             Archives::checkSpace($run, $reserve);
-            $checksum = Archives::zip($archive, $stage, $member, $password);
+            $checksum = Archives::zipFiles($archive, $staged, $password);
             $bytes = filesize($archive);
             if ($bytes === false) {
                 throw new BackupFailure('Could not determine the encrypted archive size.');
@@ -285,8 +296,10 @@ final class RunBackups extends Command {
         } catch (Throwable) {
             $result['error'] = 'Could not read the device enrollment or verify the captured backup.';
         } finally {
-            if ($stage !== null && is_file($stage)) {
-                unlink($stage);
+            foreach ($staged as $stage) {
+                if (is_file($stage)) {
+                    unlink($stage);
+                }
             }
         }
 

@@ -98,6 +98,9 @@
 <li>Click <strong>Save SSH Settings</strong>, then <strong>Test Saved SSH Settings</strong>. The SSH Status page shows the last result and check time for each device. Manual tests and backup runs both update it.</li>
 </ol>
 <p>The plugin encrypts the saved SSH credentials. When editing an enrolled device, leave the password field blank to keep the saved password. <strong>Remove Enrollment</strong> stops future backups and keeps the device's stored archives.</p>
+<h2 id="choose-what-to-back-up-on-a-linux-server">Choose what to back up on a Linux server</h2>
+<p>In the device's <strong>SSH Settings</strong>, select <strong>Linux server (choose paths)</strong>. Under <strong>Server Backup Paths</strong>, fill in the <strong>Server</strong>, <strong>DNS</strong>, and <strong>DHCP</strong> lists you want backed up. Enter one absolute file or directory path per line. For example, one host might use <code>/etc/bind</code> and <code>/var/cache/bind</code> for DNS, while another uses <code>/etc/named.conf</code> and <code>/var/named</code>. For DHCP, include any configuration and lease files you need to restore. Include the target path when a selected file or folder is a symbolic link and you need its contents.</p>
+<p>Each filled list creates its own tarball inside the device's encrypted ZIP. With a direct DNS, DHCP, or Kea profile, a blank list uses the profile defaults and a filled list replaces them. The existing combined profiles use both lists and now produce separate DNS and DHCP tarballs. Save the settings and use <strong>Run Backup</strong> to verify the selected paths are readable by the SSH account.</p>
 <h2 id="run-and-monitor-backups">Run and monitor backups</h2>
 <ul>
 <li><strong>Run one device.</strong> Click <strong>Run Backup</strong> on the device overview, in its backup history, or on <strong>By Device</strong>. The LibreNMS scheduler checks queued requests each minute, including when recurring backups are paused.</li>
@@ -111,7 +114,7 @@
 ./lnms device-backups:run DEVICE_ID
 ./lnms device-backups:process-requests --check
 ./lnms schedule:list</code></pre>
-<p>Use <code>--profile=PROFILE</code> with the configure command to select a server profile or override the detected device OS. Use <code>--disable</code> to remove enrollment. Omit the device ID from the run command to back up all enrolled, enabled devices.</p>
+<p>Use <code>--profile=PROFILE</code> with the configure command to select a server profile or override the detected device OS. For Linux servers, use <code>--profile=server</code> and repeat <code>--server-path</code>, <code>--dns-path</code>, or <code>--dhcp-path</code> for each path in the corresponding list. The service-specific profiles accept the path options for their services. Use <code>--disable</code> to remove enrollment. Omit the device ID from the run command to back up all enrolled, enabled devices.</p>
 <p>If the scheduler reports that <code>device-backups:process-requests</code> exited with code 1, check <strong>Device Backups → Status</strong> for a failed backup attempt. Run <code>./lnms device-backups:process-requests --check</code> to verify the queue schema and database read access without starting a backup.</p>
 <h2 id="supported-profiles">Supported profiles</h2>
 <div class="table-scroll" tabindex="0" role="region" aria-label="Supported backup profiles">
@@ -145,9 +148,14 @@
 <td>Configuration from <code>/tmp/system.cfg</code></td>
 </tr>
 <tr>
+<td>Linux server</td>
+<td><code>server</code></td>
+<td>Selected paths in <code>server.tar.gz</code>, <code>dns.tar.gz</code>, and/or <code>dhcp.tar.gz</code></td>
+</tr>
+<tr>
 <td>ISC DHCP, BIND DNS, and Kea</td>
 <td><code>dhcp</code>, <code>dns</code>, <code>dhcp-dns</code>, <code>dhcp-dns-old</code>, <code>dns-old</code>, <code>kea</code></td>
-<td>Service configuration and applicable lease files in <code>configuration-and-state.tar.gz</code></td>
+<td>DNS configuration in <code>dns.tar.gz</code> and DHCP configuration and state in <code>dhcp.tar.gz</code>, as applicable</td>
 </tr>
 <tr>
 <td>Restricted DHCP and Kea helpers</td>

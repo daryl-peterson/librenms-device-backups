@@ -62,6 +62,36 @@ final class DeviceSshControllerTest extends PluginTestCase {
         self::assertFalse($device->hasAttrib(DeviceSshStatus::ATTRIBUTE));
     }
 
+    public function testSavesAndReloadsServerBackupPathsForTheDevice(): void {
+        $device = $this->device();
+        $controller = new DeviceSshController();
+        self::assertTrue(Target::save($device, $this->enrollment()));
+        $data = [
+            'profile' => 'server',
+            'ssh_user' => 'backup',
+            'ssh_port' => 22,
+            'fingerprint' => $this->enrollment()['fingerprint'],
+            'server_paths' => '/srv/configuration',
+            'dns_paths' => "/etc/bind/\r\n/var/cache/bind\r\n/etc/bind",
+            'dhcp_paths' => null,
+        ];
+        $controller->update($this->request('/', 'POST', $data), $device);
+        $expected = ['server' => ['/srv/configuration'], 'dns' => ['/etc/bind', '/var/cache/bind']];
+
+        self::assertSame($expected, Target::get($device)['server_paths']);
+        self::assertSame($expected, $controller->edit($device)->getData()['serverPaths']);
+        self::assertSame($this->enrollment()['password'], Target::get($device)['password']);
+        self::assertSame(['server.tar.gz', 'dns.tar.gz'], array_keys(Target::captures(Target::get($device))));
+
+        $controller->update($this->request('/', 'POST', array_replace($data, ['dns_paths' => '/etc/../relative'])), $device);
+        self::assertTrue($this->session->get('errors')->has('dns_paths'));
+        self::assertSame($expected, Target::get($device)['server_paths']);
+
+        $controller->update($this->request('/', 'POST', array_replace($data, ['server_paths' => null, 'dns_paths' => null])), $device);
+        self::assertTrue($this->session->get('errors')->has('server_paths'));
+        self::assertSame($expected, Target::get($device)['server_paths']);
+    }
+
     public function testInvalidInputDoesNotFlashSecretsOrChangeEnrollment(): void {
         $device = $this->device();
         $controller = new DeviceSshController();

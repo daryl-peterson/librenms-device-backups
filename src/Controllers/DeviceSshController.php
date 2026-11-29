@@ -20,6 +20,7 @@ use phpseclib4\Net\SSH2;
 
 use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\DeviceSshStatus;
+use DRP\DeviceBackups\Backup\ServerPaths;
 use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
@@ -108,6 +109,13 @@ final class DeviceSshController extends Controller {
             'switches' => Target::SWITCHES,
             'fileProfiles' => array_keys(Target::CONFIG_FILES),
             'servers' => Target::SERVERS,
+            'pathGroups' => ServerPaths::GROUPS,
+            'maxPathListLength' => ServerPaths::MAX_LIST_BYTES,
+            'profileGroups' => array_combine(Target::SERVERS, array_map(
+                static fn(string $profile): array => array_keys(ServerPaths::groups($profile)),
+                Target::SERVERS,
+            )),
+            'serverPaths' => $settings['server_paths'] ?? [],
             'check' => DeviceSshStatus::get($device),
         ]);
     }
@@ -123,12 +131,12 @@ final class DeviceSshController extends Controller {
         $saved = $this->saved($device);
         $redirect = $this->editRedirect($device);
         $fields = ['profile', 'ssh_user', 'ssh_port', 'fingerprint', 'prompt_name', 'clear_enable'];
-        $safeInput = array_filter($request->only($fields), 'is_scalar');
 
         $profile = $request->input('profile');
         $switch = in_array($profile, Target::SWITCHES, true);
         $needsCliHostname = is_string($profile) && Target::needsCliHostname($profile);
-        $validator = Validator::make($request->all(), [
+        $groups = is_string($profile) ? ServerPaths::groups($profile) : [];
+        $rules = [
             'profile' => ['required', Rule::in(Target::profiles())],
             'ssh_user' => ['required', 'string', 'max:255'],
             'ssh_port' => ['required', 'integer', 'between:1,65535'],
@@ -137,13 +145,37 @@ final class DeviceSshController extends Controller {
             'prompt_name' => [Rule::excludeIf(!$needsCliHostname), 'required', 'string', 'max:128', 'regex:/\\A[a-zA-Z0-9_.-]+\\z/'],
             'enable_password' => ['nullable', 'string', 'not_regex:/[\\r\\n]/'],
             'clear_enable' => ['nullable', 'boolean'],
-        ], [], ['fingerprint' => 'host key fingerprint']);
+        ];
+        foreach (array_keys($groups) as $group) {
+            $field = $group . '_paths';
+            $fields[] = $field;
+            $rules[$field] = ['nullable', 'string', 'max:' . ServerPaths::MAX_LIST_BYTES];
+        }
+        $safeInput = array_filter($request->only($fields), static fn($value): bool => is_scalar($value) || $value === null);
+        $validator = Validator::make($request->all(), $rules, [], ['fingerprint' => 'host key fingerprint']);
 
         if ($validator->fails()) {
             return $redirect->withErrors($validator)->withInput($safeInput);
         }
 
         $data = $validator->validated();
+        $serverPaths = [];
+        foreach (array_keys($groups) as $group) {
+            $field = $group . '_paths';
+            try {
+                $paths = array_key_exists($field, $data)
+                    ? ServerPaths::parse($data[$field] ?? '')
+                    : ($profile === ($saved['profile'] ?? null) ? ($saved['server_paths'][$group] ?? []) : []);
+            } catch (BackupFailure $e) {
+                return $redirect->withErrors([$field => $e->getMessage()])->withInput($safeInput);
+            }
+            if ($paths !== []) {
+                $serverPaths[$group] = $paths;
+            }
+        }
+        if ($profile === 'server' && $serverPaths === []) {
+            return $redirect->withErrors(['server_paths' => 'Enter at least one server, DNS, or DHCP backup path.'])->withInput($safeInput);
+        }
         try {
             $updated = Target::save($device, [
                 'profile' => $data['profile'],
@@ -155,6 +187,7 @@ final class DeviceSshController extends Controller {
                 'enable' => $switch && !$request->boolean('clear_enable')
                     ? ($data['enable_password'] ?? $saved['enable'] ?? null)
                     : null,
+                'server_paths' => $serverPaths,
             ]);
         } catch (QueryException) {
             $updated = false;

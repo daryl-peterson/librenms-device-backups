@@ -48,33 +48,28 @@ final class Archives {
         }
     }
 
-    /**
-     * Create an encrypted ZIP archive of the given source file.
-     *
-     * @param string $target The target ZIP file path.
-     * @param string $source The source file to include in the ZIP.
-     * @param string $member The name of the file inside the ZIP archive.
-     * @param string $password The password for AES-256 encryption.
-     *
-     * @return string The SHA-256 checksum of the created ZIP archive.
-     *
-     * @throws BackupFailure If the ZIP creation or verification fails.
-     *
-     * @since 0.0.1
-     */
     public static function zip(string $target, string $source, string $member, #[\SensitiveParameter] string $password): string {
+        return self::zipFiles($target, [$member => $source], $password);
+    }
+
+    /** Create an encrypted ZIP and verify every member before publishing it. */
+    public static function zipFiles(string $target, array $sources, #[\SensitiveParameter] string $password): string {
         $partial = $target . '.partial';
         $zip = new ZipArchive();
-        $sourceHash = hash_file('sha256', $source);
+        $sourceHashes = [];
         $opened = false;
 
         try {
-            if ($sourceHash === false || $zip->open($partial, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
+            if ($sources === [] || $zip->open($partial, ZipArchive::CREATE | ZipArchive::EXCL) !== true) {
                 throw new BackupFailure('Could not open an encrypted backup archive for writing.');
             }
             $opened = true;
-            if (!$zip->addFile($source, $member) || !$zip->setEncryptionName($member, ZipArchive::EM_AES_256, $password)) {
-                throw new BackupFailure('Could not add the capture using AES-256 encryption.');
+            foreach ($sources as $member => $source) {
+                $sourceHashes[$member] = hash_file('sha256', $source);
+                if ($sourceHashes[$member] === false || !$zip->addFile($source, $member)
+                    || !$zip->setEncryptionName($member, ZipArchive::EM_AES_256, $password)) {
+                    throw new BackupFailure('Could not add the capture using AES-256 encryption.');
+                }
             }
             if (!$zip->close()) {
                 throw new BackupFailure('Could not finalize the encrypted backup archive.');
@@ -86,22 +81,27 @@ final class Archives {
             }
             $opened = true;
             $zip->setPassword($password);
-            $entry = $zip->statName($member);
-            if ($zip->numFiles !== 1 || ($entry['encryption_method'] ?? null) !== ZipArchive::EM_AES_256) {
+            if ($zip->numFiles !== count($sources)) {
                 throw new BackupFailure('Encrypted ZIP entry verification failed.');
             }
-            $stream = $zip->getStream($member);
-            if ($stream === false) {
-                throw new BackupFailure('Could not decrypt the archive for readback verification.');
-            }
-            try {
-                $hash = hash_init('sha256');
-                hash_update_stream($hash, $stream);
-                if (!hash_equals($sourceHash, hash_final($hash))) {
-                    throw new BackupFailure('Encrypted ZIP readback checksum did not match the capture.');
+            foreach ($sourceHashes as $member => $sourceHash) {
+                $entry = $zip->statName($member);
+                if (($entry['encryption_method'] ?? null) !== ZipArchive::EM_AES_256) {
+                    throw new BackupFailure('Encrypted ZIP entry verification failed.');
                 }
-            } finally {
-                fclose($stream);
+                $stream = $zip->getStream($member);
+                if ($stream === false) {
+                    throw new BackupFailure('Could not decrypt the archive for readback verification.');
+                }
+                try {
+                    $hash = hash_init('sha256');
+                    hash_update_stream($hash, $stream);
+                    if (!hash_equals($sourceHash, hash_final($hash))) {
+                        throw new BackupFailure('Encrypted ZIP readback checksum did not match the capture.');
+                    }
+                } finally {
+                    fclose($stream);
+                }
             }
             $zip->close();
             $opened = false;

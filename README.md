@@ -48,6 +48,12 @@ Open **Device Backups → SSH Status**, find the device, and click **Configure S
 
 The plugin encrypts the saved SSH credentials. When editing an enrolled device, leave the password field blank to keep the saved password. **Remove Enrollment** stops future backups and keeps the device's stored archives.
 
+## Choose what to back up on a Linux server
+
+In the device's **SSH Settings**, select **Linux server (choose paths)**. Under **Server Backup Paths**, fill in the **Server**, **DNS**, and **DHCP** lists you want backed up. Enter one absolute file or directory path per line. For example, one host might use `/etc/bind` and `/var/cache/bind` for DNS, while another uses `/etc/named.conf` and `/var/named`. For DHCP, include any configuration and lease files you need to restore. Include the target path when a selected file or folder is a symbolic link and you need its contents.
+
+Each filled list creates its own tarball inside the device's encrypted ZIP. With a direct DNS, DHCP, or Kea profile, a blank list uses the profile defaults and a filled list replaces them. The existing combined profiles use both lists and now produce separate DNS and DHCP tarballs. Save the settings and use **Run Backup** to verify the selected paths are readable by the SSH account.
+
 ## Run and monitor backups
 
 - **Run one device.** Click **Run Backup** on the device overview, in its backup history, or on **By Device**. The LibreNMS scheduler checks queued requests each minute, including when recurring backups are paused.
@@ -66,7 +72,7 @@ An existing `DEVICE_BACKUPS_SCHEDULED=true` setting supplies the Friday 6 p.m. A
 ./lnms schedule:list
 ```
 
-Use `--profile=PROFILE` with the configure command to select a server profile or override the detected device OS. Use `--disable` to remove enrollment. Omit the device ID from the run command to back up all enrolled, enabled devices.
+Use `--profile=PROFILE` with the configure command to select a server profile or override the detected device OS. For Linux servers, use `--profile=server` and repeat `--server-path`, `--dns-path`, or `--dhcp-path` for each path in the corresponding list. The service-specific profiles accept the path options for their services. Use `--disable` to remove enrollment. Omit the device ID from the run command to back up all enrolled, enabled devices.
 
 If the scheduler reports that `device-backups:process-requests` exited with code 1, check **Device Backups → Status** for a failed backup attempt. Run `./lnms device-backups:process-requests --check` to verify the queue schema and database read access without starting a backup.
 
@@ -78,7 +84,8 @@ If the scheduler reports that `device-backups:process-requests` exited with code
 | Ubiquiti EdgeSwitch                             | `edgeswitch`                                                | Running configuration as `running-config.txt`                                        |
 | Ubiquiti EdgeRouter                             | `edgeos`                                                    | Saved startup configuration from `/config/config.boot`                               |
 | Ubiquiti airOS and classic airFiber             | `airos`, `airfiber`                                         | Configuration from `/tmp/system.cfg`                                                 |
-| ISC DHCP, BIND DNS, and Kea                     | `dhcp`, `dns`, `dhcp-dns`, `dhcp-dns-old`, `dns-old`, `kea` | Service configuration and applicable lease files in `configuration-and-state.tar.gz` |
+| Linux server | `server` | Selected paths in `server.tar.gz`, `dns.tar.gz`, and/or `dhcp.tar.gz` |
+| ISC DHCP, BIND DNS, and Kea                     | `dhcp`, `dns`, `dhcp-dns`, `dhcp-dns-old`, `dns-old`, `kea` | DNS configuration in `dns.tar.gz` and DHCP configuration and state in `dhcp.tar.gz`, as applicable |
 | Restricted DHCP and Kea helpers                 | `dhcp-helper`, `kea-helper`                                 | Validated archive produced by the server helper                                      |
 
 Direct server profiles require an SSH account that can read the selected files. The helper profiles call the existing `/usr/local/sbin/netmonitor-dhcp-backup` or `/usr/local/sbin/netmonitor-kea-backup` with noninteractive sudo.

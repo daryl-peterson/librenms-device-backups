@@ -50,8 +50,13 @@ final class Collector {
             throw new BackupFailure('Unsupported backup profile.');
         }
 
-        self::remoteExport($ssh, self::archiveCommand($profile), $path);
-        self::validateArchive($path, $profile);
+        $paths = $settings['paths'] ?? [];
+        if ($profile === 'server' && $paths === []) {
+            throw new BackupFailure('Select at least one path to back up on this server.');
+        }
+        $legacyTar = $settings['legacy_tar'] ?? str_ends_with($profile, '-old');
+        self::remoteExport($ssh, self::archiveCommand($profile, $paths, $legacyTar), $path);
+        self::validateArchive($path, $profile, $paths);
     }
 
     /**
@@ -239,11 +244,13 @@ final class Collector {
      * Generate the archive command for the given profile.
      *
      * @param string $profile
+     * @param array $customPaths Absolute paths selected for this capture.
+     * @param bool $legacyTar Use flags supported by older versions of tar.
      * @return string
      *
      * @since 0.0.1
      */
-    private static function archiveCommand(string $profile): string {
+    private static function archiveCommand(string $profile, array $customPaths, bool $legacyTar): string {
         if (str_ends_with($profile, '-helper')) {
             $helper = $profile === 'kea-helper' ? 'kea' : 'dhcp';
             return "sudo -n -- /usr/local/sbin/netmonitor-$helper-backup";
@@ -276,17 +283,29 @@ final class Collector {
             $paths = ['etc/kea', 'var/lib/kea'];
         }
 
+        if ($customPaths !== []) {
+            $paths = array_map(static fn(string $path): string => self::shellArgument(substr($path, 1)), $customPaths);
+            $optional = [];
+        }
+
         $script = "set -eu\ncd /\nset -- " . implode(' ', $paths) . "\n";
         if ($optional) {
             $script .= 'for p in ' . implode(' ', $optional) . "; do\n"
                 . 'if [ -e "$p" ] || [ -L "$p" ]; then set -- "$@" "$p"; fi' . "\ndone\n";
         }
 
-        $flags = str_ends_with($profile, '-old') ? '--numeric-owner' : '--acls --xattrs --selinux --numeric-owner';
-        $exclude = str_contains($profile, 'dns') ? " --exclude='var/named/data/named.run' --exclude='var/named/data/named.run-*'" : '';
+        $flags = $legacyTar ? '--numeric-owner' : '--acls --xattrs --selinux --numeric-owner';
+        $exclude = $customPaths === [] && str_contains($profile, 'dns') ? " --exclude='var/named/data/named.run' --exclude='var/named/data/named.run-*'" : '';
+        if ($customPaths !== []) {
+            $flags .= ' --no-unquote';
+        }
         $script .= "/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin /bin/tar $flags$exclude -czf - -- " . '"$@"';
 
-        return '/bin/sh -c ' . escapeshellarg($script);
+        return '/bin/sh -c ' . self::shellArgument($script);
+    }
+
+    private static function shellArgument(string $value): string {
+        return "'" . str_replace("'", "'\\''", $value) . "'";
     }
 
     /**
@@ -334,11 +353,12 @@ final class Collector {
      *
      * @param string $path
      * @param string $profile
+     * @param array $paths Absolute paths selected for this capture.
      * @throws BackupFailure
      *
      * @since 0.0.1
      */
-    private static function validateArchive(string $path, string $profile): void {
+    private static function validateArchive(string $path, string $profile, array $paths): void {
         $stream = fopen($path, 'rb');
         $gzip = inflate_init(ZLIB_ENCODING_GZIP);
         if (!$stream || !$gzip) {
@@ -367,6 +387,16 @@ final class Collector {
             fclose($stream);
         }
 
+        $tar = new PharData($path);
+        if ($paths !== []) {
+            foreach ($paths as $selected) {
+                if (!isset($tar[substr($selected, 1)])) {
+                    throw new BackupFailure("Server archive is missing the selected path $selected.");
+                }
+            }
+            return;
+        }
+
         $required = [];
         if (str_contains($profile, 'dhcp')) {
             array_push($required, 'etc/dhcp/dhcpd.conf', 'var/lib/dhcpd/dhcpd.leases');
@@ -378,7 +408,6 @@ final class Collector {
             array_push($required, 'etc/kea/kea-dhcp4.conf', 'var/lib/kea/kea-leases4.csv');
         }
 
-        $tar = new PharData($path);
         foreach ($required as $member) {
             if (!isset($tar[$member])) {
                 throw new BackupFailure('Server archive is missing required configuration or lease files.');

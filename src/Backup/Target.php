@@ -26,7 +26,7 @@ final class Target {
         'airos' => '/tmp/system.cfg',
         'airfiber' => '/tmp/system.cfg',
     ];
-    public const SERVERS = ['dhcp', 'dns', 'dhcp-dns', 'dhcp-dns-old', 'dns-old', 'kea', 'dhcp-helper', 'kea-helper'];
+    public const SERVERS = ['server', 'dhcp', 'dns', 'dhcp-dns', 'dhcp-dns-old', 'dns-old', 'kea', 'dhcp-helper', 'kea-helper'];
 
     /**
      * Get the profile for the given device.
@@ -89,6 +89,33 @@ final class Target {
 
         return in_array($profile, self::SWITCHES, true) ? 'running-config.txt' : 'configuration-and-state.tar.gz';
     }
+    /** Return the archive member names and capture settings for a device backup. */
+    public static function captures(#[\SensitiveParameter] array $settings): array {
+        $profile = $settings['profile'];
+        $groups = ServerPaths::groups($profile);
+        if ($groups === []) {
+            return [self::archiveMember($profile) => ['profile' => $profile, 'enable' => $settings['enable'] ?? null]];
+        }
+
+        $captures = [];
+        foreach ($groups as $group => $captureProfile) {
+            $paths = $settings['server_paths'][$group] ?? [];
+            if ($profile === 'server' && $paths === []) {
+                continue;
+            }
+            $captures["$group.tar.gz"] = [
+                'profile' => $captureProfile,
+                'paths' => $paths,
+                'legacy_tar' => str_ends_with($profile, '-old'),
+            ];
+        }
+        if ($captures === []) {
+            throw new BackupFailure('Select at least one path to back up on this server.');
+        }
+
+        return $captures;
+    }
+
     /**
      * Get the backup settings for the given device.
      *

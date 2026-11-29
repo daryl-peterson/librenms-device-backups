@@ -56,6 +56,23 @@ final class BackupCommandsTest extends PluginTestCase {
         self::assertNull(Target::revision($device));
     }
 
+    public function testConfigureAcceptsMultiplePathsForOneBackupGroup(): void {
+        $device = $this->device();
+        $this->assertCommand(ConfigureBackup::class, [
+            'device' => (string) $device->getKey(),
+            '--profile' => 'server',
+            '--dns-path' => ['/etc/bind', '/var/cache/bind'],
+            '--dhcp-path' => ['/etc/kea'],
+        ], Command::SUCCESS, 'enrolled with the server profile', [
+            'backup', '22', $this->enrollment()['fingerprint'], 'test-password',
+        ]);
+
+        self::assertSame([
+            'dns' => ['/etc/bind', '/var/cache/bind'],
+            'dhcp' => ['/etc/kea'],
+        ], Target::get($device)['server_paths']);
+    }
+
     public function testExportValidatesTheIdAndProtectsExistingFiles(): void {
         [$id, $source] = $this->storedArchive($this->device());
         $path = $this->path('export.zip');

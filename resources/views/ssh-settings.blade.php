@@ -32,12 +32,28 @@
                     @foreach (['Switches and firewalls' => $switches, 'Routers and radios' => $fileProfiles, 'Servers' => $servers] as $group => $profiles)
                         <optgroup label="{{ $group }}">
                             @foreach ($profiles as $option)
-                                <option value="{{ $option }}" @selected(old('profile', $profile) === $option)>{{ $option }}</option>
+                                <option value="{{ $option }}" data-path-groups="{{ implode(' ', $profileGroups[$option] ?? []) }}"
+                                    @selected(old('profile', $profile) === $option)>{{ $option === 'server' ? 'Linux server (choose paths)' : $option }}</option>
                             @endforeach
                         </optgroup>
                     @endforeach
                 </select>
             </div>
+
+            <fieldset id="server-backup-paths" class="form-group" aria-describedby="server-backup-path-help">
+                <legend>Server Backup Paths</legend>
+                <p id="server-backup-path-help" class="help-block">
+                    Enter one absolute path per line. Paths can be files or folders on this server. For Linux server,
+                    fill in each backup you want to include. For a DNS or DHCP profile, leave its list blank to use
+                    the profile defaults. Custom lists replace those defaults.
+                </p>
+                @foreach ($pathGroups as $group)
+                    <div class="form-group" data-backup-group="{{ $group }}">
+                        <label for="ssh-{{ $group }}-paths">{{ $group === 'server' ? 'Server' : strtoupper($group) }} backup paths</label>
+                        <textarea id="ssh-{{ $group }}-paths" name="{{ $group }}_paths" class="form-control" rows="3" maxlength="{{ $maxPathListLength }}">{{ old($group . '_paths', implode("\n", $serverPaths[$group] ?? [])) }}</textarea>
+                    </div>
+                @endforeach
+            </fieldset>
 
             <div class="form-group">
                 <label for="ssh-user">SSH Username</label>
@@ -111,6 +127,20 @@
 
 @push('scripts')
     <script>
+        const backupProfile = document.getElementById('ssh-profile');
+        const serverBackupPaths = document.getElementById('server-backup-paths');
+        const updateBackupPaths = () => {
+            const groups = backupProfile.selectedOptions[0]?.dataset.pathGroups?.split(' ').filter(Boolean) ?? [];
+            serverBackupPaths.hidden = groups.length === 0;
+            serverBackupPaths.querySelectorAll('[data-backup-group]').forEach((row) => {
+                const visible = groups.includes(row.dataset.backupGroup);
+                row.hidden = !visible;
+                row.querySelector('textarea').disabled = !visible;
+            });
+        };
+        backupProfile.addEventListener('change', updateBackupPaths);
+        updateBackupPaths();
+
         document.getElementById('read-device-host-key')?.addEventListener('click', async (event) => {
             const button = event.currentTarget;
             const form = button.form;

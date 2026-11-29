@@ -8,6 +8,15 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class TargetTest extends TestCase {
+    public function testSplitsCombinedProfilesAndPreservesLegacyTarFlags(): void {
+        $captures = Target::captures(['profile' => 'dhcp-dns-old', 'server_paths' => ['dns' => ['/etc/bind']]]);
+
+        self::assertSame([
+            'dns.tar.gz' => ['profile' => 'dns', 'paths' => ['/etc/bind'], 'legacy_tar' => true],
+            'dhcp.tar.gz' => ['profile' => 'dhcp', 'paths' => [], 'legacy_tar' => true],
+        ], $captures);
+    }
+
     #[DataProvider('detectedDevices')]
     public function testSuggestsTheAppropriateBackupProfile(DeviceFixture $device, ?string $expected): void {
         self::assertSame($expected, Target::profile($device));
