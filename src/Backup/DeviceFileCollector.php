@@ -1,0 +1,45 @@
+<?php
+
+namespace DRP\DeviceBackups\Backup;
+
+use phpseclib4\Net\SSH2;
+
+final class DeviceFileCollector {
+    /**
+     * Capture the configuration file from the device.
+     *
+     * @param SSH2 $ssh
+     * @param string $profile
+     * @param string $path
+     * @throws BackupFailure
+     *
+     * @since 0.0.1
+     */
+    public static function capture(SSH2 $ssh, string $profile, string $path): void {
+        $command = 'cat ' . Target::CONFIG_FILES[$profile];
+        if ($profile === 'airfiber') {
+            $prompt = '/^AF[\w.-]+#\h*\z/im';
+            $ssh->setTimeout(15);
+            $ssh->openShell();
+            SshCapture::readPrompt($ssh, $prompt);
+            $text = SshCapture::shellOutput($ssh, $command, $prompt) . "\n";
+            if (file_put_contents($path, $text, LOCK_EX) !== strlen($text)) {
+                throw new BackupFailure('Could not stage the airFiber configuration.');
+            }
+        } else {
+            SshCapture::export($ssh, $command, $path, SshCapture::CONFIG_LIMIT);
+            $text = file_get_contents($path);
+        }
+
+        if (!is_string($text) || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $text) || preg_match(SshCapture::CLI_ERRORS, $text)) {
+            throw new BackupFailure('The device did not return a readable configuration file.');
+        }
+
+        $valid = $profile === 'edgeos'
+            ? preg_match('/^(?:system|interfaces)\h*\{\h*\r?$/m', $text) && preg_match('/^\}\h*\r?$/m', $text)
+            : preg_match_all('/^(?:system|netconf|wireless|radio|bridge|users|aaa|httpd|ssh)\.[\w.-]+=.*$/m', $text) >= 2;
+        if (!$valid) {
+            throw new BackupFailure('The device configuration file was empty or did not have the expected format.');
+        }
+    }
+}
