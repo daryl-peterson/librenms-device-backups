@@ -4,6 +4,16 @@ namespace DRP\DeviceBackups\Backup;
 
 use phpseclib4\Net\SSH2;
 
+/**
+ * SSH Capture Utility for LibreNMS Device Backups.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class SshCapture {
     public const CONFIG_LIMIT = 16 * 1024 ** 2;
     public const CLI_ERRORS = '/^\h*(?:%\h*)?(?:invalid (?:input|command)|incomplete command|ambiguous command|unrecognized command|authorization failed|permission denied|ERROR:|MINOR:|MAJOR:|CRITICAL:)|--more--/im';

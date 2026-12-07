@@ -48,6 +48,18 @@ final class Archives {
         }
     }
 
+    /**
+     * Create an encrypted ZIP for a single member.
+     *
+     * @param string $target The target ZIP file path.
+     * @param string $source The source file path.
+     * @param string $member The member name inside the ZIP.
+     * @param string $password The encryption password.
+     * @return string The path to the created ZIP file.
+     *
+     * @since 0.0.1
+     *
+     */
     public static function zip(string $target, string $source, string $member, #[\SensitiveParameter] string $password): string {
         return self::zipFiles($target, [$member => $source], $password);
     }
@@ -90,8 +102,10 @@ final class Archives {
             $opened = true;
             foreach ($sources as $member => $source) {
                 $sourceHashes[$member] = hash_file('sha256', $source);
-                if ($sourceHashes[$member] === false || !$zip->addFile($source, $member)
-                    || !$zip->setEncryptionName($member, ZipArchive::EM_AES_256, $password)) {
+                if (
+                    $sourceHashes[$member] === false || !$zip->addFile($source, $member)
+                    || !$zip->setEncryptionName($member, ZipArchive::EM_AES_256, $password)
+                ) {
                     throw new BackupFailure('Could not add the capture using AES-256 encryption.');
                 }
             }
