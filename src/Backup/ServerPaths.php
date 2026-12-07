@@ -2,11 +2,27 @@
 
 namespace DRP\DeviceBackups\Backup;
 
+/**
+ * Server Paths Utility for LibreNMS Device Backups.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class ServerPaths {
     public const MAX_LIST_BYTES = 3000;
     public const GROUPS = ['server', 'dns', 'dhcp'];
 
-    /** Map each configurable backup group to the profile used to capture it. */
+    /**
+     * Get the backup groups associated with a given profile.
+     *
+     * @param string $profile
+     * @return array
+     * @since 0.0.1
+     */
     public static function groups(string $profile): array {
         return match ($profile) {
             'server' => ['server' => 'server', 'dns' => 'dns', 'dhcp' => 'dhcp'],
@@ -17,7 +33,13 @@ final class ServerPaths {
         };
     }
 
-    /** Parse a list of literal, absolute paths to files or directories on the remote server. */
+    /**
+     * Parse a list of literal, absolute paths to files or directories on the remote server.
+     *
+     * @param string $input
+     * @return array
+     * @since 0.0.1
+     */
     public static function parse(string $input): array {
         if (strlen($input) > self::MAX_LIST_BYTES) {
             throw new BackupFailure('The backup path list is too long.');
