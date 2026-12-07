@@ -48,6 +48,23 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertSame('started', $this->backupStatus(['sort' => 'archive'])->getData()['sort']);
     }
 
+    public function testStatusFiltersAndRendersUnchangedAttempts(): void {
+        $this->registerViewFixtures();
+        $store = new BackupStore();
+        $run = $store->start();
+        $attempt = ['run_id' => $run, 'device_id' => 1, 'hostname' => 'edge-01', 'profile' => 'ios'];
+        $store->record($attempt + ['status' => 'success']);
+        $id = $store->record($attempt + ['status' => 'unchanged']);
+        $store->finish($run, false, 'not_sent');
+
+        $view = $this->backupStatus(['status' => 'unchanged']);
+        self::assertSame([$id], $view->getData()['results']->getCollection()->pluck('id')->all());
+        $document = HTMLDocument::createFromString($view->render(), LIBXML_NOERROR);
+        $row = $document->querySelector('#backup-attempts tbody tr');
+        self::assertSame('No change', trim($row->querySelector('.label')->textContent));
+        self::assertNull($row->querySelector('a[aria-label="Download Backup"]'));
+    }
+
     #[DataProvider('sortColumns')]
     public function testSortColumnsUseTheCorrespondingDatabaseValues(string $column, array $ascending): void {
         $store = new BackupStore();

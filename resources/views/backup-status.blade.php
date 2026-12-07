@@ -25,6 +25,7 @@
                             <th scope="col">Finished</th>
                             <th scope="col">Status</th>
                             <th scope="col">Succeeded</th>
+                            <th scope="col">No change</th>
                             <th scope="col">Failed</th>
                             <th scope="col">Report Email</th>
                         </tr>
@@ -48,6 +49,7 @@
                                     'state' => $entry->status,
                                 ])</td>
                                 <td>{{ $entry->succeeded }}</td>
+                                <td>{{ $entry->unchanged }}</td>
                                 <td>{{ $entry->failed }}</td>
                                 <td>@include($plugin->name . '::partials.backup-status-badge', [
                                     'state' => $entry->email_status,
@@ -55,7 +57,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="7">No backup runs yet.</td>
+                                <td colspan="8">No backup runs yet.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -95,6 +97,7 @@
                 <select id="backup-status-filter" name="status" class="form-control">
                     <option value="">All</option>
                     <option value="success" @selected($status === 'success')>Succeeded</option>
+                    <option value="unchanged" @selected($status === 'unchanged')>No change</option>
                     <option value="failed" @selected($status === 'failed')>Failed</option>
                 </select>
                 <button class="btn btn-default" type="submit">Filter</button>

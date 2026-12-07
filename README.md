@@ -59,6 +59,7 @@ Each filled list creates its own tarball inside the device's encrypted ZIP. With
 - **Run one device.** Click **Run Backup** on the device overview, in its backup history, or on **By Device**. The LibreNMS scheduler checks queued requests each minute, including when recurring backups are paused.
 - **Run on a schedule.** Open **Device Backups → Schedule**, select the days, time, and time zone, enable scheduled backups, and click **Save Schedule**. The page shows the next run. The schedule applies to all enrolled, enabled devices.
 - **Check results.** **Status** shows backup runs, success and failure counts, and report email status. Filter backup attempts by run or result. **By Device** shows each device's latest attempt and links to its history.
+- **Keep distinct backups.** Set **Backups to Keep per Device** to 30 to retain up to 30 distinct archives for each device, or 0 for no limit. An identical capture shows **No change** in **Status** and keeps the latest downloadable archive. If a device returns to an older configuration, the new copy replaces the older matching archive. Attempt history is retained. After upgrading, run migrations in **Settings** to enable change detection for new captures. Existing archives have no content fingerprint and age out under the configured limit.
 
 An existing `DEVICE_BACKUPS_SCHEDULED=true` setting supplies the Friday 6 p.m. America/Chicago schedule until you save a schedule in the web interface.
 

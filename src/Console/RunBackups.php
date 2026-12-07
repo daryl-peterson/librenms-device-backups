@@ -180,6 +180,7 @@ final class RunBackups extends Command {
         $archiveLimit = (int) (PluginData::getSettings()['backups_per_device'] ?? 0);
         $failures = [];
         $success = 0;
+        $unchanged = 0;
         $failure = 0;
 
         foreach ($targets->lazyById(100, 'device_id') as $device) {
@@ -188,11 +189,17 @@ final class RunBackups extends Command {
                 $result = $this->backupDevice($device, $work, $password, $reserve, $archive);
                 $result['run_id'] = $run;
                 try {
-                    $id = $store->record($result, $result['status'] === 'success' ? $archive : null, $archiveLimit);
+                    if ($result['status'] === 'success') {
+                        $attempt = $store->recordCapture($result, $archive, $archiveLimit);
+                        $id = $attempt['id'];
+                        $result['status'] = $attempt['status'];
+                    } else {
+                        $id = $store->record($result);
+                    }
                 } catch (Throwable) {
                     $result['status'] = 'failed';
                     $result['error'] = 'Could not store the backup in the database.';
-                    unset($result['sha256'], $result['archive_bytes']);
+                    unset($result['sha256'], $result['archive_bytes'], $result['content_sha256']);
                     try {
                         $id = $store->record($result);
                     } catch (Throwable) {
@@ -206,24 +213,29 @@ final class RunBackups extends Command {
             }
 
             $name = preg_replace('/[\r\n]+/', ' ', $result['hostname']);
-            $detail = $result['status'] === 'success'
-                ? "OK $name (device {$result['device_id']}, backup ID $id)"
-                : "FAILED $name (device {$result['device_id']}) - {$result['error']}";
+            $detail = match ($result['status']) {
+                'success' => "OK $name (device {$result['device_id']}, backup ID $id)",
+                'unchanged' => "NO CHANGE $name (device {$result['device_id']})",
+                default => "FAILED $name (device {$result['device_id']}) - {$result['error']}",
+            };
             $this->line($detail);
             if ($result['status'] === 'success') {
                 $success++;
+            } elseif ($result['status'] === 'unchanged') {
+                $unchanged++;
             } else {
                 $failures[] = $detail;
                 $failure++;
             }
         }
 
-        $failed = $failure > 0 || $success === 0;
+        $completed = $success + $unchanged;
+        $failed = $failure > 0 || $completed === 0;
         $emailStatus = $recipient === null ? 'not_sent' : 'not_configured';
         if ($recipient !== null && filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
             $title = "Device Backups scheduled run #$run";
             $subject = ($failed ? '[ACTION REQUIRED]' : '[SUCCESS]') . " $title";
-            $body = "$title\nCompleted: $success\nFailed: $failure";
+            $body = "$title\nCompleted: $completed\nNo change: $unchanged\nFailed: $failure";
             if ($failures !== []) {
                 $body .= "\n\nFailed devices\n" . implode("\n", $failures);
             }
@@ -235,7 +247,7 @@ final class RunBackups extends Command {
         }
 
         $store->finish($run, $failed, $emailStatus);
-        $this->info("Run $run. Succeeded: $success. Failed: $failure. Email: $emailStatus.");
+        $this->info("Run $run. Succeeded: $success. No change: $unchanged. Failed: $failure. Email: $emailStatus.");
 
         return $failed || $emailStatus === 'failed' ? self::FAILURE : self::SUCCESS;
     }
@@ -282,13 +294,16 @@ final class RunBackups extends Command {
             unset($ssh);
 
             Archives::checkSpace($run, $reserve);
+            $fingerprint = Archives::captureFingerprint($staged);
             $checksum = Archives::zipFiles($archive, $staged, $password);
             $bytes = filesize($archive);
             if ($bytes === false) {
                 throw new BackupFailure('Could not determine the encrypted archive size.');
             }
 
-            return array_replace($result, ['status' => 'success', 'archive_bytes' => $bytes, 'sha256' => $checksum]);
+            return array_replace($result, [
+                'status' => 'success', 'archive_bytes' => $bytes, 'sha256' => $checksum, 'content_sha256' => $fingerprint,
+            ]);
         } catch (BackupFailure $e) {
             $result['error'] = $e->getMessage();
         } catch (SshException) {

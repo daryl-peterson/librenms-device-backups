@@ -46,4 +46,21 @@ final class ArchivesTest extends TemporaryFilesTestCase {
 
         Archives::checkSpace(dirname($this->path('unused')), PHP_INT_MAX);
     }
+
+    public function testFingerprintsDependOnMemberNamesAndContentRatherThanMemberOrderOrGzipEncoding(): void {
+        $config = $this->path('config.txt');
+        $first = $this->path('first.tar.gz');
+        $second = $this->path('second.tar.gz');
+        file_put_contents($config, 'hostname fixture');
+        file_put_contents($first, gzencode(str_repeat('tar data', 1000), 1));
+        file_put_contents($second, gzencode(str_repeat('tar data', 1000), 9));
+        $members = ['a.txt' => $config, 'bundle.tar.gz' => $first];
+        $fingerprint = Archives::captureFingerprint($members);
+
+        self::assertNotSame(file_get_contents($first), file_get_contents($second));
+        self::assertSame($fingerprint, Archives::captureFingerprint(['bundle.tar.gz' => $second, 'a.txt' => $config]));
+        self::assertNotSame($fingerprint, Archives::captureFingerprint(['b.txt' => $config, 'bundle.tar.gz' => $second]));
+        file_put_contents($config, 'hostname changed');
+        self::assertNotSame($fingerprint, Archives::captureFingerprint($members));
+    }
 }

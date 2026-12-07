@@ -80,63 +80,98 @@ final class BackupStore {
      * @since 0.0.1
      */
     public function record(array $result, ?string $archive = null, int $archiveLimit = 0): int {
-        return $this->db->transaction(function () use ($result, $archive, $archiveLimit): int {
-            $id = $this->db->table('device_backup_results')->insertGetId($result);
-            if ($archive === null) {
-                return $id;
-            }
+        return $this->recordAttempt($result, $archive, $archiveLimit)['id'];
+    }
 
-            $stream = fopen($archive, 'rb');
-            if (!$stream) {
-                throw new BackupFailure('Could not read the encrypted archive for database storage.');
-            }
-            $hash = hash_init('sha256');
-            $bytes = 0;
-            $sequence = 0;
-            try {
-                while (!feof($stream)) {
-                    $chunk = fread($stream, self::CHUNK_SIZE);
-                    if ($chunk === false) {
-                        throw new BackupFailure('Could not read the encrypted archive.');
-                    }
-                    if ($chunk === '') {
-                        break;
-                    }
-                    $this->db->table('device_backup_chunks')->insert([
-                        'result_id' => $id,
-                        'sequence' => $sequence++,
-                        'payload' => $chunk,
-                    ]);
-                    $bytes += strlen($chunk);
-                    hash_update($hash, $chunk);
+    /** Record a verified capture and return the outcome for this attempt. */
+    public function recordCapture(array $result, string $archive, int $archiveLimit): array {
+        return $this->recordAttempt($result, $archive, $archiveLimit);
+    }
+
+    private function recordAttempt(array $result, ?string $archive, int $archiveLimit): array {
+        return $this->db->transaction(function () use ($result, $archive, $archiveLimit): array {
+            $device = $result['device_id'];
+            $fingerprint = $result['content_sha256'] ?? null;
+            if ($archive !== null && $result['status'] === 'success' && $fingerprint !== null) {
+                $latest = $this->storedArchives($device)->orderByDesc('id')->lockForUpdate()->first(['content_sha256']);
+                if ($latest !== null && $latest->content_sha256 === $fingerprint) {
+                    $result['status'] = 'unchanged';
+                    $result['sha256'] = null;
+                    $result['archive_bytes'] = null;
+                    $archive = null;
                 }
-            } finally {
-                fclose($stream);
-            }
-            if ($bytes !== $result['archive_bytes'] || !hash_equals($result['sha256'], hash_final($hash))) {
-                throw new BackupFailure('The archive changed while being stored.');
             }
 
-            if ($archiveLimit > 0 && $result['status'] === 'success') {
-                $this->expireArchives($result['device_id'], $archiveLimit);
+            $id = $this->db->table('device_backup_results')->insertGetId($result);
+            if ($archive !== null) {
+                $this->storeArchive($id, $archive, $result);
+                if ($result['status'] === 'success' && $fingerprint !== null) {
+                    // A return to an older configuration is a change. Keep its newest copy.
+                    $duplicates = $this->storedArchives($device)->where('content_sha256', $fingerprint)->where('id', '<', $id);
+                    $this->removeArchives($duplicates);
+                }
             }
 
-            return $id;
-        });
+            if ($archiveLimit > 0 && ($archive !== null && $result['status'] === 'success' || $result['status'] === 'unchanged')) {
+                $this->expireArchives($device, $archiveLimit);
+            }
+
+            return ['id' => $id, 'status' => $result['status']];
+        }, 3);
+    }
+
+    private function storeArchive(int $id, string $archive, array $result): void {
+        $stream = fopen($archive, 'rb');
+        if (!$stream) {
+            throw new BackupFailure('Could not read the encrypted archive for database storage.');
+        }
+        $hash = hash_init('sha256');
+        $bytes = 0;
+        $sequence = 0;
+        try {
+            while (!feof($stream)) {
+                $chunk = fread($stream, self::CHUNK_SIZE);
+                if ($chunk === false) {
+                    throw new BackupFailure('Could not read the encrypted archive.');
+                }
+                if ($chunk === '') {
+                    break;
+                }
+                $this->db->table('device_backup_chunks')->insert([
+                    'result_id' => $id,
+                    'sequence' => $sequence++,
+                    'payload' => $chunk,
+                ]);
+                $bytes += strlen($chunk);
+                hash_update($hash, $chunk);
+            }
+        } finally {
+            fclose($stream);
+        }
+        if ($bytes !== $result['archive_bytes'] || !hash_equals($result['sha256'], hash_final($hash))) {
+            throw new BackupFailure('The archive changed while being stored.');
+        }
+    }
+
+    private function storedArchives(int $device): Builder {
+        return $this->db->table('device_backup_results')
+            ->where('device_id', $device)->where('status', 'success')
+            ->whereNotNull('sha256')->where('archive_bytes', '>', 0);
     }
 
     private function expireArchives(int $device, int $limit): void {
-        $archives = $this->db->table('device_backup_results')
-            ->where('device_id', $device)->where('status', 'success')
-            ->whereNotNull('sha256')->where('archive_bytes', '>', 0);
+        $archives = $this->storedArchives($device);
         $oldestKept = (clone $archives)->orderByDesc('id')->offset($limit - 1)->value('id');
         if ($oldestKept === null) {
             return;
         }
 
-        $expired = $archives->where('id', '<', $oldestKept);
-        $this->db->table('device_backup_chunks')->whereIn('result_id', (clone $expired)->select('id'))->delete();
-        $expired->update(['sha256' => null, 'archive_bytes' => null]);
+        $this->removeArchives($archives->where('id', '<', $oldestKept));
+    }
+
+    private function removeArchives(Builder $archives): void {
+        $this->db->table('device_backup_chunks')->whereIn('result_id', (clone $archives)->select('id'))->delete();
+        $archives->update(['sha256' => null, 'archive_bytes' => null]);
     }
     /**
      * Find a backup run by its ID.
@@ -163,6 +198,7 @@ final class BackupStore {
 
         return $this->db->table('device_backup_runs')->select('device_backup_runs.*')
             ->selectSub((clone $counts)->where('status', 'success')->selectRaw('count(*)'), 'succeeded')
+            ->selectSub((clone $counts)->where('status', 'unchanged')->selectRaw('count(*)'), 'unchanged')
             ->selectSub((clone $counts)->where('status', 'failed')->selectRaw('count(*)'), 'failed')
             ->orderByDesc('id')->simplePaginate(10, ['*'], 'runs_page')->withQueryString();
     }

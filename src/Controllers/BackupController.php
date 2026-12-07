@@ -55,7 +55,7 @@ final class BackupController extends Controller {
         $store = $this->store();
         $run = filter_var($request->query('run'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
         $status = $request->query('status');
-        $status = in_array($status, ['success', 'failed'], true) ? $status : null;
+        $status = in_array($status, ['success', 'unchanged', 'failed'], true) ? $status : null;
         $search = $this->searchTerm($request->query('search'));
         [$sort, $direction] = $this->resultSort($request, ['run', 'archive']);
 

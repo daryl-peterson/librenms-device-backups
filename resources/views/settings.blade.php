@@ -66,8 +66,9 @@
                 <input type="number" class="form-control" id="backups_per_device" name="backups_per_device"
                     min="0" step="1" required value="{{ old('backups_per_device', $plugin->settings['backups_per_device'] ?? 0) }}"
                     aria-describedby="backups-per-device-help">
-                <p class="help-block" id="backups-per-device-help">Enter 0 to keep all backups. After each successful backup,
-                    older archives above the limit are permanently deleted for that device. Attempt history is retained.</p>
+                <p class="help-block" id="backups-per-device-help">Enter 0 for unlimited distinct backups. Unchanged captures
+                    are logged without saving another archive. Older archives above the limit are permanently deleted for
+                    that device. Attempt history is retained.</p>
             </div>
 
             <button type="submit" class="btn btn-primary pull-right">Test and Save Settings</button>

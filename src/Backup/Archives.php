@@ -52,6 +52,30 @@ final class Archives {
         return self::zipFiles($target, [$member => $source], $password);
     }
 
+    /** Fingerprint the captured member names and contents before ZIP encryption. */
+    public static function captureFingerprint(array $sources): string {
+        ksort($sources, SORT_STRING);
+        $capture = hash_init('sha256');
+        foreach ($sources as $member => $path) {
+            // A gzip wrapper can change without changing the captured tar archive.
+            $stream = str_ends_with($member, '.tar.gz') ? gzopen($path, 'rb') : fopen($path, 'rb');
+            if ($stream === false) {
+                throw new BackupFailure('Could not read the capture for change detection.');
+            }
+            try {
+                $content = hash_init('sha256');
+                if (hash_update_stream($content, $stream) === false || !feof($stream)) {
+                    throw new BackupFailure('Could not fingerprint the backup capture.');
+                }
+                hash_update($capture, pack('N', strlen($member)) . $member . hash_final($content, true));
+            } finally {
+                fclose($stream);
+            }
+        }
+
+        return hash_final($capture);
+    }
+
     /** Create an encrypted ZIP and verify every member before publishing it. */
     public static function zipFiles(string $target, array $sources, #[\SensitiveParameter] string $password): string {
         $partial = $target . '.partial';

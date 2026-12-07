@@ -1,6 +1,7 @@
 @php
     [$badge, $label] = match ($state) {
         'success' => ['success', 'Succeeded'],
+        'unchanged' => ['default', 'No change'],
         'failed' => ['danger', 'Failed'],
         'queued' => ['warning', 'Queued'],
         'not_sent' => ['default', 'Not sent'],

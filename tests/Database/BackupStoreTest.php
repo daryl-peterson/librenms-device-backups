@@ -78,6 +78,39 @@ final class BackupStoreTest extends DatabaseTestCase {
         }
     }
 
+    public function testUnchangedAttemptsDoNotUseARetentionSlot(): void {
+        $store = new BackupStore();
+        $first = $this->capture($store, 'first');
+        $latest = $this->capture($store, 'second');
+        $repeat = $this->capture($store, 'second');
+        self::assertSame('unchanged', $repeat['status']);
+        self::assertSame($latest['id'], $store->findDownload(12)?->id);
+        self::assertNotNull($store->findDownload(12, $first['id']));
+        self::assertNull($store->findDownload(12, $repeat['id']));
+        self::assertFalse(DB::table('device_backup_chunks')->where('result_id', $repeat['id'])->exists());
+        self::assertSame('unchanged', $store->latestAttempts([12])[12]->status);
+        self::assertSame(1, $store->runs()->items()[0]->unchanged);
+
+        $next = $this->capture($store, 'third');
+        self::assertSame('success', $next['status']);
+        self::assertSame([$next['id'], $latest['id']], $store->recentDownloads(12)->pluck('id')->all());
+        self::assertSame('success', DB::table('device_backup_results')->where('id', $first['id'])->value('status'));
+    }
+
+    public function testReturningToAnOlderConfigurationKeepsOnlyItsNewestArchivePerDevice(): void {
+        $store = new BackupStore();
+        $first = $this->capture($store, 'original', limit: 0);
+        $other = $this->capture($store, 'original', limit: 0, device: 18);
+        $middle = $this->capture($store, 'edited', limit: 0);
+        $reverted = $this->capture($store, 'original', limit: 0);
+
+        self::assertSame('success', $reverted['status']);
+        self::assertSame([$reverted['id'], $middle['id']], $store->recentDownloads(12)->pluck('id')->all());
+        self::assertSame($other['id'], $store->findDownload(18)?->id);
+        self::assertNull($store->findDownload(12, $first['id']));
+        self::assertFalse(DB::table('device_backup_chunks')->where('result_id', $first['id'])->exists());
+    }
+
     public function testCorruptedChunksAreNeverPublishedAsAnExport(): void {
         $store = new BackupStore();
         [$archive, $metadata] = $this->backupFixture($store);
@@ -111,5 +144,19 @@ final class BackupStoreTest extends DatabaseTestCase {
             'sha256' => $checksum,
             'archive_bytes' => filesize($archive),
         ]];
+    }
+
+    private function capture(BackupStore $store, string $configuration, int $limit = 2, int $device = 12): array {
+        $run = $store->start();
+        $source = $this->path("capture-$run.txt");
+        $archive = $this->path("capture-$run.zip");
+        file_put_contents($source, $configuration);
+        $checksum = Archives::zip($archive, $source, 'running-config.txt', 'fixture-password');
+
+        return $store->recordCapture([
+            'run_id' => $run, 'device_id' => $device, 'hostname' => 'router.example.test',
+            'profile' => 'ios', 'status' => 'success', 'sha256' => $checksum, 'archive_bytes' => filesize($archive),
+            'content_sha256' => Archives::captureFingerprint(['running-config.txt' => $source]),
+        ], $archive, $limit);
     }
 }
