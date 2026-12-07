@@ -2,6 +2,8 @@
 
 namespace DRP\DeviceBackups\Backup;
 
+use DRP\DeviceBackups\Log;
+
 /**
  * Server Paths Utility for LibreNMS Device Backups.
  *
@@ -24,13 +26,15 @@ final class ServerPaths {
      * @since 0.0.1
      */
     public static function groups(string $profile): array {
-        return match ($profile) {
+        $result = match ($profile) {
             'server' => ['server' => 'server', 'dns' => 'dns', 'dhcp' => 'dhcp'],
             'dns', 'dns-old' => ['dns' => $profile],
             'dhcp', 'kea' => ['dhcp' => $profile],
             'dhcp-dns', 'dhcp-dns-old' => ['dns' => 'dns', 'dhcp' => 'dhcp'],
             default => [],
         };
+        Log::debug('Backup groups for profile: ', ['profile' => $profile, 'groups' => $result]);
+        return $result;
     }
 
     /**
@@ -56,6 +60,7 @@ final class ServerPaths {
             }
             $paths[] = $path;
         }
+        Log::debug('Parsed server paths: ', ['paths' => $paths]);
 
         return array_values(array_unique($paths));
     }
