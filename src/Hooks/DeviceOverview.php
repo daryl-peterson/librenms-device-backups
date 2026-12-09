@@ -12,13 +12,29 @@ use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\PluginDb;
 use DRP\DeviceBackups\PluginData;
+use Throwable;
 
 /**
  * Device overview hook for the device backups plugin.
  */
 final class DeviceOverview extends DeviceOverviewHook {
     public function authorize(?Authenticatable $user, Device $device): bool {
-        return $user instanceof User && $user->hasRole('admin') && $user->can('view', $device) && PluginDb::isReady();
+        return $user instanceof User && $user->hasRole('admin') && $user->can('view', $device)
+            && $this->supports($device) && PluginDb::isReady();
+    }
+
+    private function supports(Device $device): bool {
+        if (Target::profile($device) !== null) {
+            return true;
+        }
+
+        try {
+            // Some devices, such as Linux servers, use a manually selected profile.
+            $settings = Target::get($device);
+            return in_array($settings['profile'] ?? null, Target::profiles(), true);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     public function data(Device $device): array {
