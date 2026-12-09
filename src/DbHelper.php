@@ -1,24 +1,10 @@
 <?php
 
-/**
- * LibreNMS Device Backups Database Helper
- *
- * @package     librenms-device-backups
- * @author      Daryl Peterson <daryl.peterson@gmail.com>
- * @copyright   Copyright (c) 2026, Daryl Peterson
- * @license     https://opensource.org MIT License
- * @link        https://github.com/daryl-peterson/
- * @since       0.0.1
- *
- */
-
 namespace DRP\DeviceBackups;
 
 use Illuminate\Support\Facades\DB;
-
 use DRP\DeviceBackups\Contracts\DbHelperInterface;
 use Illuminate\Support\Facades\Facade;
-
 
 /**
  * LibreNMS Device Backups Database Helper
