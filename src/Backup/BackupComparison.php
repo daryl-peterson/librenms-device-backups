@@ -14,7 +14,9 @@ final class BackupComparison {
         $profile = $latest->profile ?? null;
 
         return $profile !== null && $profile === ($previous->profile ?? null)
-            && (in_array($profile, Target::SWITCHES, true) || isset(Target::CONFIG_FILES[$profile]));
+            && (in_array($profile, Target::SWITCHES, true)
+                || isset(Target::CONFIG_FILES[$profile])
+                || isset(Target::CONFIG_EXPORTS[$profile]));
     }
 
     public static function compare(

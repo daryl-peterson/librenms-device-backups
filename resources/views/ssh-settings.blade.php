@@ -29,11 +29,15 @@
                 <label for="ssh-profile">Backup Profile</label>
                 <select id="ssh-profile" name="profile" class="form-control" required>
                     <option value="">Select a profile</option>
-                    @foreach (['Switches and firewalls' => $switches, 'Routers and radios' => $fileProfiles, 'Servers' => $servers] as $group => $profiles)
+                    @foreach (['Switches and firewalls' => $switches, 'Routers, radios, and RouterOS switches' => $fileProfiles, 'Servers' => $servers] as $group => $profiles)
                         <optgroup label="{{ $group }}">
                             @foreach ($profiles as $option)
                                 <option value="{{ $option }}" data-path-groups="{{ implode(' ', $profileGroups[$option] ?? []) }}"
-                                    @selected(old('profile', $profile) === $option)>{{ $option === 'server' ? 'Linux server (choose paths)' : $option }}</option>
+                                    @selected(old('profile', $profile) === $option)>{{ match ($option) {
+                                        'server' => 'Linux server (choose paths)',
+                                        'routeros' => 'MikroTik RouterOS',
+                                        default => $option,
+                                    } }}</option>
                             @endforeach
                         </optgroup>
                     @endforeach

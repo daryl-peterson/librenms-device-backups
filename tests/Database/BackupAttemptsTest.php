@@ -7,6 +7,7 @@ use Dom\HTMLDocument;
 use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
+use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Controllers\BackupController;
 use DRP\DeviceBackups\Helper;
 use DRP\DeviceBackups\Tests\Support\PluginTestCase;
@@ -245,6 +246,19 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertStringContainsString('No configuration changes.', $response->getContent());
     }
 
+    public function testComparesRouterOsConfigurationExports(): void {
+        $this->registerViewFixtures();
+        $device = $this->device(['os' => 'routeros']);
+        $store = new BackupStore();
+        $this->recordConfig($store, $device->getKey(), "/system identity\nset name=old\n", profile: 'routeros');
+        $this->recordConfig($store, $device->getKey(), "/system identity\nset name=new\n", profile: 'routeros');
+
+        $response = (new BackupController())->compare($device->getKey());
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('-set name=old', $response->getContent());
+        self::assertStringContainsString('+set name=new', $response->getContent());
+    }
+
     public function testComparisonRequiresDeviceVisibility(): void {
         $device = $this->device();
         $this->user = new UserFixture(['id' => 2, 'role' => 'admin', 'hiddenDevice' => $device->getKey()]);
@@ -269,15 +283,15 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertStringNotContainsString('hostname previous', $response->getContent());
     }
 
-    private function recordConfig(BackupStore $store, int $device, string $configuration, int $archiveLimit = 0): int {
+    private function recordConfig(BackupStore $store, int $device, string $configuration, int $archiveLimit = 0, string $profile = 'ios'): int {
         $run = $store->start();
         $source = $this->path("config-$run.txt");
         $archive = $this->path("archive-$run.zip");
         file_put_contents($source, $configuration);
-        $checksum = Archives::zip($archive, $source, 'running-config.txt', config('device-backups.archive_password'));
+        $checksum = Archives::zip($archive, $source, Target::archiveMember($profile), config('device-backups.archive_password'));
         $store->record([
             'run_id' => $run, 'device_id' => $device, 'hostname' => 'edge.example.test',
-            'profile' => 'ios', 'status' => 'success', 'sha256' => $checksum, 'archive_bytes' => filesize($archive),
+            'profile' => $profile, 'status' => 'success', 'sha256' => $checksum, 'archive_bytes' => filesize($archive),
         ], $archive, $archiveLimit);
 
         return $run;

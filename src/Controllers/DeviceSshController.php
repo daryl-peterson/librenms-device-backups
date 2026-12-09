@@ -107,7 +107,7 @@ final class DeviceSshController extends Controller {
             'hasPassword' => isset($settings['password']) && $settings['password'] !== '',
             'hasEnablePassword' => !empty($settings['enable']),
             'switches' => Target::SWITCHES,
-            'fileProfiles' => array_keys(Target::CONFIG_FILES),
+            'fileProfiles' => [...array_keys(Target::CONFIG_FILES), ...array_keys(Target::CONFIG_EXPORTS)],
             'servers' => Target::SERVERS,
             'pathGroups' => ServerPaths::GROUPS,
             'maxPathListLength' => ServerPaths::MAX_LIST_BYTES,

@@ -37,6 +37,10 @@ final class Collector {
             DeviceFileCollector::capture($ssh, $profile, $path);
             return;
         }
+        if ($profile === 'routeros') {
+            RouterOsCollector::capture($ssh, $path);
+            return;
+        }
         if (!in_array($profile, Target::SERVERS, true)) {
             throw new BackupFailure('Unsupported backup profile.');
         }

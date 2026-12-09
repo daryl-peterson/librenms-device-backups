@@ -10,6 +10,24 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 final class DeviceSshControllerTest extends PluginTestCase {
+    public function testEnrollsRouterOsWithoutAnEnablePasswordOrCliHostname(): void {
+        $device = $this->device(['os' => 'routeros', 'hostname' => 'mikrotik.example.test']);
+        $controller = new DeviceSshController();
+        $view = $controller->edit($device);
+        self::assertSame('routeros', $view->getData()['profile']);
+        self::assertContains('routeros', $view->getData()['fileProfiles']);
+
+        $controller->update($this->request('/', 'POST', [
+            'profile' => 'routeros', 'ssh_user' => 'backup', 'ssh_port' => '22',
+            'fingerprint' => $this->enrollment()['fingerprint'], 'ssh_password' => 'test-password',
+        ]), $device);
+        self::assertSame('Device SSH settings saved.', $this->session->get('success'));
+        $settings = Target::get($device);
+        self::assertSame('routeros', $settings['profile']);
+        self::assertSame('', $settings['prompt_name']);
+        self::assertNull($settings['enable']);
+    }
+
     public function testIndexAndEditReportEnrollmentWithoutExposingPasswords(): void {
         $device = $this->device(['hostname' => 'branch.example.test']);
         $this->device(['hostname' => 'other.example.test']);

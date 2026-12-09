@@ -26,6 +26,7 @@ final class Target {
         'airos' => '/tmp/system.cfg',
         'airfiber' => '/tmp/system.cfg',
     ];
+    public const CONFIG_EXPORTS = ['routeros' => 'routeros.rsc'];
     public const SERVERS = ['server', 'dhcp', 'dns', 'dhcp-dns', 'dhcp-dns-old', 'dns-old', 'kea', 'dhcp-helper', 'kea-helper'];
 
     /**
@@ -43,7 +44,7 @@ final class Target {
             'asa' => 'asa',
             'timos' => 'timos',
             'dnos', 'powerconnect' => 'dell',
-            'edgeos', 'airos' => $device->os,
+            'edgeos', 'airos', 'routeros' => $device->os,
             'airos-af' => 'airfiber',
             'edgeswitch' => preg_match('/\b(?:UniFi|USW|US-\d)/i', $device->hardware . ' ' . $device->sysDescr)
                 ? null : 'edgeswitch',
@@ -59,7 +60,7 @@ final class Target {
      * @since 0.0.1
      */
     public static function profiles(): array {
-        return [...self::SWITCHES, ...array_keys(self::CONFIG_FILES), ...self::SERVERS];
+        return [...self::SWITCHES, ...array_keys(self::CONFIG_FILES), ...array_keys(self::CONFIG_EXPORTS), ...self::SERVERS];
     }
 
     /**
@@ -85,6 +86,9 @@ final class Target {
     public static function archiveMember(string $profile): string {
         if (isset(self::CONFIG_FILES[$profile])) {
             return basename(self::CONFIG_FILES[$profile]);
+        }
+        if (isset(self::CONFIG_EXPORTS[$profile])) {
+            return self::CONFIG_EXPORTS[$profile];
         }
 
         return in_array($profile, self::SWITCHES, true) ? 'running-config.txt' : 'configuration-and-state.tar.gz';

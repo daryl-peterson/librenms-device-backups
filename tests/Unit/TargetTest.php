@@ -4,12 +4,25 @@ namespace DRP\DeviceBackups\Tests\Unit;
 
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Tests\Support\DeviceFixture;
+use Illuminate\Container\Container;
+use Illuminate\Support\Facades\Log;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 final class TargetTest extends TestCase {
     public function testSplitsCombinedProfilesAndPreservesLegacyTarFlags(): void {
-        $captures = Target::captures(['profile' => 'dhcp-dns-old', 'server_paths' => ['dns' => ['/etc/bind']]]);
+        $previousApp = Log::getFacadeApplication();
+        $app = new Container();
+        $app->instance('log', new NullLogger());
+        Log::clearResolvedInstance('log');
+        Log::setFacadeApplication($app);
+        try {
+            $captures = Target::captures(['profile' => 'dhcp-dns-old', 'server_paths' => ['dns' => ['/etc/bind']]]);
+        } finally {
+            Log::clearResolvedInstance('log');
+            Log::setFacadeApplication($previousApp);
+        }
 
         self::assertSame([
             'dns.tar.gz' => ['profile' => 'dns', 'paths' => ['/etc/bind'], 'legacy_tar' => true],
@@ -27,6 +40,8 @@ final class TargetTest extends TestCase {
             'Cisco IOS XE' => [new DeviceFixture(['os' => 'iosxe']), 'ios'],
             'Dell PowerConnect' => [new DeviceFixture(['os' => 'powerconnect']), 'dell'],
             'EdgeRouter' => [new DeviceFixture(['os' => 'edgeos']), 'edgeos'],
+            'MikroTik RouterOS' => [new DeviceFixture(['os' => 'routeros']), 'routeros'],
+            'MikroTik SwOS' => [new DeviceFixture(['os' => 'swos']), null],
             'EdgeSwitch' => [new DeviceFixture(['os' => 'edgeswitch', 'hardware' => 'ES-24-250W']), 'edgeswitch'],
             'airOS' => [new DeviceFixture(['os' => 'airos']), 'airos'],
             'classic airFiber' => [new DeviceFixture(['os' => 'airos-af']), 'airfiber'],
@@ -48,6 +63,7 @@ final class TargetTest extends TestCase {
             ['ios', 'running-config.txt', true],
             ['edgeswitch', 'running-config.txt', false],
             ['edgeos', 'config.boot', false],
+            ['routeros', 'routeros.rsc', false],
             ['airos', 'system.cfg', false],
             ['airfiber', 'system.cfg', false],
             ['dhcp', 'configuration-and-state.tar.gz', false],

@@ -3,6 +3,7 @@
 namespace DRP\DeviceBackups\Tests\Unit;
 
 use Closure;
+use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\Collector;
 use DRP\DeviceBackups\Tests\Support\TemporaryFilesTestCase;
@@ -86,6 +87,55 @@ final class CollectorTest extends TemporaryFilesTestCase {
             'EdgeRouter' => ['edgeos', 'cat /config/config.boot', "system {\n    host-name fixture\n}\n"],
             'airOS' => ['airos', 'cat /tmp/system.cfg', "system.hostname=radio\nnetconf.1.devname=eth0\n"],
         ];
+    }
+
+    #[DataProvider('routerOsExports')]
+    public function testCapturesRouterOsWithoutTreatingTheExportTimestampAsAChange(
+        string $version,
+        string $command,
+        string $firstTimestamp,
+        string $secondTimestamp,
+    ): void {
+        $config = "# model = CRS326\r\n/interface bridge\r\nadd name=bridge\r\n";
+        $fingerprints = [];
+        foreach ([$firstTimestamp, $secondTimestamp] as $attempt => $timestamp) {
+            $ssh = $this->execSequence([
+                [':put [/system resource get version]', "$version (stable)\r\n"],
+                [$command, "# $timestamp by RouterOS $version\r\n$config"],
+            ]);
+            $path = $this->path("routeros-$attempt.rsc");
+            Collector::capture($ssh, '', ['profile' => 'routeros'], $path);
+            self::assertSame("# Exported by RouterOS $version\n" . str_replace("\r\n", "\n", $config), file_get_contents($path));
+            $fingerprints[] = Archives::captureFingerprint(['routeros.rsc' => $path]);
+        }
+        self::assertSame($fingerprints[0], $fingerprints[1]);
+    }
+
+    public static function routerOsExports(): array {
+        return [
+            'RouterOS 6' => ['6.49.18', '/export hide-sensitive', 'dec/09/2026 06:00:00', 'dec/10/2026 06:00:00'],
+            'RouterOS 7' => ['7.22.1', '/export', '2026-12-09 06:00:00', '2026-12-10 06:00:00'],
+        ];
+    }
+
+    public function testRejectsRouterOsExportWithAMenuTimeout(): void {
+        $ssh = $this->execSequence([
+            [':put [/system resource get version]', "7.22.1\n"],
+            ['/export', "# 2026-12-09 06:00:00 by RouterOS 7.22.1\n/interface bridge\nadd name=bridge\n"
+                . '#error exporting "/ip/firewall" (timeout)' . "\n"],
+        ]);
+
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('incomplete export');
+        Collector::capture($ssh, '', ['profile' => 'routeros'], $this->path('routeros.rsc'));
+    }
+
+    public function testRejectsUnknownRouterOsVersionBeforeExporting(): void {
+        $ssh = $this->exec(':put [/system resource get version]', "permission denied\n");
+
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('supported RouterOS version');
+        Collector::capture($ssh, '', ['profile' => 'routeros'], $this->path('routeros.rsc'));
     }
 
     public function testRejectsUnexpectedContentEvenWhenTheRemoteCommandSucceeds(): void {
@@ -175,9 +225,20 @@ final class CollectorTest extends TemporaryFilesTestCase {
     }
 
     private function exec(string|Constraint $command, string $output, int $exitStatus = 0): SSH2 {
+        return $this->execSequence([[$command, $output]], $exitStatus);
+    }
+
+    private function execSequence(array $replies, int $exitStatus = 0): SSH2 {
         $ssh = $this->createMock(SSH2::class);
-        $ssh->expects(self::once())->method('exec')->with($command, self::isInstanceOf(Closure::class))
-            ->willReturnCallback(static function (string $command, Closure $receive) use ($output): ?string {
+        $index = 0;
+        $ssh->expects(self::exactly(count($replies)))->method('exec')
+            ->willReturnCallback(static function (string $command, Closure $receive) use ($replies, &$index): ?string {
+                [$expected, $output] = $replies[$index++];
+                if ($expected instanceof Constraint) {
+                    self::assertThat($command, $expected);
+                } else {
+                    self::assertSame($expected, $command);
+                }
                 $receive($output);
                 return null;
             });
