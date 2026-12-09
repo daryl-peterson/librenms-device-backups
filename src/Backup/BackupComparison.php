@@ -16,7 +16,7 @@ final class BackupComparison {
         return $profile !== null && $profile === ($previous->profile ?? null)
             && (in_array($profile, Target::SWITCHES, true)
                 || isset(Target::CONFIG_FILES[$profile])
-                || isset(Target::CONFIG_EXPORTS[$profile]));
+                || $profile === 'routeros');
     }
 
     public static function compare(

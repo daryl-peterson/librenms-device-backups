@@ -11,6 +11,7 @@ use PharData;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Constraint\Constraint;
 use phpseclib4\Net\SSH2;
+use ZipArchive;
 
 final class CollectorTest extends TemporaryFilesTestCase {
     public function testCapturesIosConfigurationAfterEnteringEnableMode(): void {
@@ -66,6 +67,87 @@ final class CollectorTest extends TemporaryFilesTestCase {
         Collector::capture($ssh, '', ['profile' => 'airfiber'], $path);
 
         self::assertSame($configuration, file_get_contents($path));
+    }
+
+    #[DataProvider('netonixTransfers')]
+    public function testCapturesNetonixNativeArchiveByteForByte(bool $base64): void {
+        $tar = new PharData($this->path('native.tar'));
+        $tar->addFromString('www/config.json', '{"System_Name":"Switch","Vlans":[1,50]}');
+        $tar->addFromString('etc/fixture', "binary\0data");
+        $native = file_get_contents($this->path('native.tar'));
+        $encoded = $base64 ? chunk_split(base64_encode($native)) : chunk_split(bin2hex($native), 32);
+        $ssh = $this->netonixShell($encoded . "__NETONIX_NCFG_END__\r\n", $base64);
+        $path = $this->path('netonix.NCFG');
+
+        Collector::capture($ssh, '', ['profile' => 'netonix'], $path);
+
+        self::assertSame($native, file_get_contents($path));
+        $zipPath = $this->path('backup.zip');
+        Archives::zip($zipPath, $path, 'netonix.NCFG', 'fixture-password');
+        $zip = new ZipArchive();
+        self::assertTrue($zip->open($zipPath, ZipArchive::RDONLY));
+        try {
+            $zip->setPassword('fixture-password');
+            self::assertSame($native, $zip->getFromName('netonix.NCFG'));
+        } finally {
+            $zip->close();
+        }
+    }
+
+    public static function netonixTransfers(): array {
+        return ['base64' => [true], 'legacy hex' => [false]];
+    }
+
+    public function testRejectsNetonixOutputWhenTheAccountCannotEnterTheShell(): void {
+        $ssh = $this->shell(['Netonix Switch# ', "Permission denied\r\nNetonix Switch# "], ["cmdline\n"]);
+        $path = $this->path('netonix.NCFG');
+
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('could not enter the command shell');
+        try {
+            Collector::capture($ssh, '', ['profile' => 'netonix'], $path);
+        } finally {
+            self::assertFileDoesNotExist($path);
+        }
+    }
+
+    public function testRejectsAnInterruptedNetonixNativeBackupTransfer(): void {
+        $ssh = $this->netonixShell(base64_encode('partial') . "\r\n", true);
+
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('transfer did not complete');
+        Collector::capture($ssh, '', ['profile' => 'netonix'], $this->path('netonix.NCFG'));
+    }
+
+    public function testRejectsAndRemovesAnInvalidNetonixNativeBackup(): void {
+        $ssh = $this->netonixShell(base64_encode('not a tar') . "\r\n__NETONIX_NCFG_END__\r\n", true);
+        $path = $this->path('netonix.NCFG');
+
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('incomplete or invalid');
+        try {
+            Collector::capture($ssh, '', ['profile' => 'netonix'], $path);
+        } finally {
+            self::assertFileDoesNotExist($path);
+        }
+    }
+
+    private function netonixShell(string $transfer, bool $base64): SSH2 {
+        $generate = 'umask 077; config_backup >/dev/null && echo __NETONIX_NCFG_READY__';
+        $probe = 'command -v base64 >/dev/null && echo __NETONIX_NCFG_BASE64__';
+        $encoder = $base64 ? 'base64' : 'od -An -v -tx1';
+        $download = "$encoder /tmp/wispswitch_config.tar && echo __NETONIX_NCFG_END__";
+        $prompt = 'admin@Netonix-Switch:/www# ';
+        $capability = $base64 ? "__NETONIX_NCFG_BASE64__\r\n" : '';
+
+        return $this->shell([
+            'Netonix Switch# ',
+            "cmdline\r\nBusyBox (ash)\r\n$prompt",
+            "$generate\r\n__NETONIX_NCFG_READY__\r\n$prompt",
+            "$probe\r\n$capability$prompt",
+            "$download\r\n$transfer",
+            $prompt,
+        ], ["cmdline\n", "$generate\n", "$probe\n", "$download\n"]);
     }
 
     #[DataProvider('configurationFiles')]

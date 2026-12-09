@@ -26,7 +26,7 @@ final class Target {
         'airos' => '/tmp/system.cfg',
         'airfiber' => '/tmp/system.cfg',
     ];
-    public const CONFIG_EXPORTS = ['routeros' => 'routeros.rsc'];
+    public const CONFIG_EXPORTS = ['routeros' => 'routeros.rsc', 'netonix' => 'netonix.NCFG'];
     public const SERVERS = ['server', 'dhcp', 'dns', 'dhcp-dns', 'dhcp-dns-old', 'dns-old', 'kea', 'dhcp-helper', 'kea-helper'];
 
     /**
@@ -44,7 +44,7 @@ final class Target {
             'asa' => 'asa',
             'timos' => 'timos',
             'dnos', 'powerconnect' => 'dell',
-            'edgeos', 'airos', 'routeros' => $device->os,
+            'edgeos', 'airos', 'routeros', 'netonix' => $device->os,
             'airos-af' => 'airfiber',
             'edgeswitch' => preg_match('/\b(?:UniFi|USW|US-\d)/i', $device->hardware . ' ' . $device->sysDescr)
                 ? null : 'edgeswitch',

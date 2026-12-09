@@ -85,12 +85,15 @@ If the scheduler reports that `device-backups:process-requests` exited with code
 | Ubiquiti EdgeSwitch                             | `edgeswitch`                                                | Running configuration as `running-config.txt`                                        |
 | Ubiquiti EdgeRouter                             | `edgeos`                                                    | Saved startup configuration from `/config/config.boot`                               |
 | MikroTik routers and switches running RouterOS 6 or 7 | `routeros` | Text configuration export as `routeros.rsc` |
+| Netonix WISP Switch | `netonix` | Native switch backup as `netonix.NCFG` |
 | Ubiquiti airOS and classic airFiber             | `airos`, `airfiber`                                         | Configuration from `/tmp/system.cfg`                                                 |
 | Linux server | `server` | Selected paths in `server.tar.gz`, `dns.tar.gz`, and/or `dhcp.tar.gz` |
 | ISC DHCP, BIND DNS, and Kea                     | `dhcp`, `dns`, `dhcp-dns`, `dhcp-dns-old`, `dns-old`, `kea` | DNS configuration in `dns.tar.gz` and DHCP configuration and state in `dhcp.tar.gz`, as applicable |
 | Restricted DHCP and Kea helpers                 | `dhcp-helper`, `kea-helper`                                 | Validated archive produced by the server helper                                      |
 
 Direct server profiles require an SSH account that can read the selected files. The helper profiles call the existing `/usr/local/sbin/netmonitor-dhcp-backup` or `/usr/local/sbin/netmonitor-kea-backup` with noninteractive sudo.
+
+Netonix backups require an SSH account that can enter the switch's `cmdline` shell and run `config_backup`. Extract `netonix.NCFG` from the encrypted ZIP and select it in the switch's **Utilities → Restore** page. The native file can contain credentials. Older plugin captures that contain only `config.json` remain available in backup history. [Netonix native backup format](https://forum.netonix.com/viewtopic.php?f=17&t=1319)
 
 For MikroTik devices, enable SSH and use an account with SSH and configuration read access. The RouterOS profile uses a text export with RouterOS sensitive fields hidden. Keep separate copies of credentials, certificates, and other data the text export omits. SwOS has its own web backup workflow. [RouterOS export and import](https://manual.mikrotik.com/docs/getting-started/configuration-management/) · [SwOS backup](https://help.mikrotik.com/docs/spaces/SWOS/pages/139526193/GPEN21%20series%20Manual)
 

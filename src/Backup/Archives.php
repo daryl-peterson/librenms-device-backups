@@ -69,6 +69,10 @@ final class Archives {
         ksort($sources, SORT_STRING);
         $capture = hash_init('sha256');
         foreach ($sources as $member => $path) {
+            if ($member === Target::CONFIG_EXPORTS['netonix']) {
+                hash_update($capture, pack('N', strlen($member)) . $member . NetonixArchive::fingerprint($path));
+                continue;
+            }
             // A gzip wrapper can change without changing the captured tar archive.
             $stream = str_ends_with($member, '.tar.gz') ? gzopen($path, 'rb') : fopen($path, 'rb');
             if ($stream === false) {

@@ -5,6 +5,7 @@ namespace DRP\DeviceBackups\Tests\Unit;
 use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Tests\Support\TemporaryFilesTestCase;
+use PharData;
 use ZipArchive;
 
 /**
@@ -45,6 +46,35 @@ final class ArchivesTest extends TemporaryFilesTestCase {
         $this->expectExceptionMessage('free-space reserve');
 
         Archives::checkSpace(dirname($this->path('unused')), PHP_INT_MAX);
+    }
+
+    public function testNetonixFingerprintIgnoresTarOrderingAndGzipEncodingButIncludesEveryFile(): void {
+        $first = new PharData($this->path('first.NCFG'));
+        $first->addFromString('www/config.json', '{"name":"fixture"}');
+        $first->addFromString('etc/example', 'native metadata');
+
+        $reordered = new PharData($this->path('reordered.tar'));
+        $reordered->addFromString('etc/example', 'native metadata');
+        $reordered->addFromString('www/config.json', '{"name":"fixture"}');
+        file_put_contents($this->path('compressed.NCFG'), gzencode(file_get_contents($this->path('reordered.tar'))));
+
+        $changed = new PharData($this->path('changed.NCFG'));
+        $changed->addFromString('www/config.json', '{"name":"fixture"}');
+        $changed->addFromString('etc/example', 'changed metadata');
+
+        $fingerprint = Archives::captureFingerprint(['netonix.NCFG' => $this->path('first.NCFG')]);
+        self::assertSame($fingerprint, Archives::captureFingerprint(['netonix.NCFG' => $this->path('compressed.NCFG')]));
+        self::assertNotSame($fingerprint, Archives::captureFingerprint(['netonix.NCFG' => $this->path('changed.NCFG')]));
+    }
+
+    public function testRejectsANetonixTarWithoutTheConfiguration(): void {
+        $path = $this->path('missing.NCFG');
+        $archive = new PharData($path);
+        $archive->addFromString('etc/example', 'fixture');
+
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('missing config.json');
+        Archives::captureFingerprint(['netonix.NCFG' => $path]);
     }
 
     public function testFingerprintsDependOnMemberNamesAndContentRatherThanMemberOrderOrGzipEncoding(): void {

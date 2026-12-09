@@ -259,6 +259,21 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertStringContainsString('+set name=new', $response->getContent());
     }
 
+    public function testNetonixConfigurationCanBeDownloadedWithoutExposingCredentialsInABrowserDiff(): void {
+        $this->registerViewFixtures();
+        $device = $this->device(['os' => 'netonix']);
+        $store = new BackupStore();
+        $this->recordConfig($store, $device->getKey(), '{"Credentials_Password":"old-fixture"}', profile: 'netonix');
+        $this->recordConfig($store, $device->getKey(), '{"Credentials_Password":"new-fixture"}', profile: 'netonix');
+        $controller = new BackupController();
+
+        self::assertSame('application/zip', $controller->latest($device->getKey())->headers->get('Content-Type'));
+        $response = $controller->compare($device->getKey());
+        self::assertSame(422, $response->getStatusCode());
+        self::assertStringNotContainsString('old-fixture', $response->getContent());
+        self::assertStringNotContainsString('new-fixture', $response->getContent());
+    }
+
     public function testComparisonRequiresDeviceVisibility(): void {
         $device = $this->device();
         $this->user = new UserFixture(['id' => 2, 'role' => 'admin', 'hiddenDevice' => $device->getKey()]);
