@@ -13,6 +13,7 @@ use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
+use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\PluginDb;
 use Illuminate\Console\Command;
@@ -262,6 +263,12 @@ final class RunBackups extends Command {
 
     private function deviceSettings(Device $device): array {
         $settings = Target::get($device);
+        if (($settings['profile'] ?? null) === Web600Collector::PROFILE) {
+            Web600Collector::validate($settings);
+            SshConnection::host($device->hostname);
+
+            return $settings;
+        }
         if (
             !in_array($settings['profile'] ?? null, Target::profiles(), true)
             || !SshConnection::validFingerprint($settings['fingerprint'] ?? '')
@@ -286,24 +293,14 @@ final class RunBackups extends Command {
             $debug?->step('load device enrollment');
             $settings = $this->deviceSettings($device);
             $result['profile'] = $settings['profile'];
-            $captures = Target::captures($settings);
-            $debug?->step('connect and authenticate over SSH');
-            $ssh = DeviceSshStatus::connect($device, $settings);
-            $hostname = Target::promptName($device, $settings);
-            foreach ($captures as $member => $capture) {
-                Archives::checkSpace($run, $reserve);
+            if ($settings['profile'] === Web600Collector::PROFILE) {
+                $member = Web600Collector::CONFIGURATION;
                 $staged[$member] = "$run/.$id-$member";
-                try {
-                    $debug?->step('capture configuration');
-                    Collector::capture($ssh, $hostname, $capture, $staged[$member], $debug);
-                } catch (BackupFailure $e) {
-                    if (count($captures) === 1) {
-                        throw $e;
-                    }
-                    throw new BackupFailure("$member: " . $e->getMessage(), previous: $e);
-                }
+                $debug?->step('read WEB600 configuration over Modbus TCP');
+                Web600Collector::run($device, $settings, $staged[$member]);
+            } else {
+                $this->captureOverSsh($device, $settings, $run, $reserve, $debug, $staged);
             }
-            unset($ssh);
 
             $debug?->step('create and verify encrypted archive');
             Archives::checkSpace($run, $reserve);
@@ -335,5 +332,26 @@ final class RunBackups extends Command {
         }
 
         return $result;
+    }
+
+    private function captureOverSsh(Device $device, #[\SensitiveParameter] array $settings, string $run, int $reserve, ?BackupDebugLog $debug, array &$staged): void {
+        $id = $device->getKey();
+        $captures = Target::captures($settings);
+        $debug?->step('connect and authenticate over SSH');
+        $ssh = DeviceSshStatus::connect($device, $settings);
+        $hostname = Target::promptName($device, $settings);
+        foreach ($captures as $member => $capture) {
+            Archives::checkSpace($run, $reserve);
+            $staged[$member] = "$run/.$id-$member";
+            try {
+                $debug?->step('capture configuration');
+                Collector::capture($ssh, $hostname, $capture, $staged[$member], $debug);
+            } catch (BackupFailure $e) {
+                if (count($captures) === 1) {
+                    throw $e;
+                }
+                throw new BackupFailure("$member: " . $e->getMessage(), previous: $e);
+            }
+        }
     }
 }

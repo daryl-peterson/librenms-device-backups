@@ -1,6 +1,6 @@
 # Device Backups
 
-Device Backups is a LibreNMS plugin for backing up network device configurations and selected server files over SSH. It uses the LibreNMS inventory and stores verified AES-256 ZIP archives in a separate backup database. LibreNMS admins can enroll devices, test SSH, queue backups, set a schedule, and download archives from the web interface.
+Device Backups is a LibreNMS plugin for backing up network device configurations and selected server files. It uses the LibreNMS inventory and stores verified AES-256 ZIP archives in a separate backup database. LibreNMS admins can enroll devices, test connections, queue backups, set a schedule, and download archives from the web interface.
 
 ## License & Support
 
@@ -90,6 +90,7 @@ If the scheduler reports that `device-backups:process-requests` exited with code
 | Ubiquiti EdgeRouter                             | `edgeos`                                                    | Saved startup configuration from `/config/config.boot`                               |
 | MikroTik routers and switches running RouterOS 6 or 7 | `routeros` | Text configuration export as `routeros.rsc` |
 | Netonix WISP Switch | `netonix` | Native switch backup as `netonix.NCFG` |
+| Sensaphone WEB600 | `sensaphone-web600` | Readable Modbus TCP configuration as `configuration.txt` |
 | Ubiquiti airOS and classic airFiber             | `airos`, `airfiber`                                         | Configuration from `/tmp/system.cfg`                                                 |
 | Linux server | `server` | Selected paths in `server.tar.gz`, `dns.tar.gz`, and/or `dhcp.tar.gz` |
 | ISC DHCP, BIND DNS, and Kea                     | `dhcp`, `dns`, `dhcp-dns`, `dhcp-dns-old`, `dns-old`, `kea` | DNS configuration in `dns.tar.gz` and DHCP configuration and state in `dhcp.tar.gz`, as applicable |
@@ -104,6 +105,14 @@ For MikroTik devices, enable SSH and use an account with SSH and configuration r
 Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backups, airFiber 60, LTU, Telnet, and the deployment-specific SMx export are outside the current profiles. [EdgeRouter configuration files](https://help.uisp.com/hc/en-us/articles/22591188157079-EdgeRouter-Archiving-and-Managing-the-Configuration-Files) · [EdgeSwitch CLI reference](https://dl.ui.com/guides/edgemax/EdgeSwitch_CLI_Command_Reference_UG.pdf) · [airOS and airFiber collectors](https://github.com/ytti/oxidized/tree/master/lib/oxidized/model) · [UniFi backups](https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi)
 
 ## Download and restore
+
+To save a configuration you exported yourself, open **Device Backups → By Device**, click **Backup History** for that device, and use **Upload Backup**. The device can be in LibreNMS without SSH enrollment. Device Backups stores the original file inside a verified encrypted ZIP and applies its regular backup retention.
+
+### Sensaphone WEB600
+
+In the WEB600 web UI, enable **Setup → Modbus → Read-Only**. In Device Backups, open the device's **Backup Settings**, select **Sensaphone WEB600 (Modbus TCP)**, and save the port and byte order shown on the device. The default is port 502 with Modbus byte order. Python 3 must be available to the LibreNMS service user. You can also enroll the device from the LibreNMS directory with `./lnms device-backups:configure DEVICE_ID --profile=sensaphone-web600`. Use `--modbus-port` or `--byte-order` to set different values.
+
+Scheduled and on-demand backups collect `configuration.txt`. Passwords and SNMP community strings are excluded. Use **Upload Programming Backup** in the device's backup history to store the native `programming.bin` export from **Setup → Admin → Programming Save**. Programming uploads have their own download and retention, so they do not replace the latest text backup.
 
 Use **Download Latest Backup** on the device overview or in its backup history to get the newest successful archive. Choose an older backup ID in the history to download that archive.
 

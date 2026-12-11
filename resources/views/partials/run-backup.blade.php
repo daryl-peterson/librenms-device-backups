@@ -10,9 +10,10 @@
 @endif
 @if ($manualRequest)
     <p class="help-block" role="status">
-        <a href="{{ route('device-backups.backups.status', ['run' => $manualRequest->id]) }}">Manual backup
-            #{{ $manualRequest->id }}</a>
-        @include('device-backups::partials.backup-status-badge', ['state' => $manualRequest->status])
+        <a href="{{ route('device-backups.backups.status', ['run' => $manualRequest->id]) }}"
+            title="View backup run #{{ $manualRequest->id }}">
+            @include('device-backups::partials.backup-status-badge', ['state' => $manualRequest->status])
+        </a>
         @if ($manualRequest->request_error)
             {{ $manualRequest->request_error }}
         @endif

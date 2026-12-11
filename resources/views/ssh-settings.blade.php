@@ -2,7 +2,7 @@
 
 @section('content')
     @component($plugin->name . '::layouts.panel', ['plugin' => $plugin])
-        <h3>SSH Settings <small>{{ $device->hostname }}</small></h3>
+        <h3>Backup Settings <small>{{ $device->hostname }}</small></h3>
         @includeIf($plugin->name . '::layouts.flash-messages')
         @if ($errors->any())
             <ul class="text-danger" role="alert">
@@ -12,15 +12,17 @@
             </ul>
         @endif
         @if ($unreadable)
-            <p class="alert alert-warning">The saved SSH settings could not be read. Re-enter the credentials to update them.</p>
+            <p class="alert alert-warning">The saved backup settings could not be read. Re-enter the settings to update them.</p>
         @endif
 
-        <p>
-            @include('device-backups::partials.ssh-state')
-            @if ($check)
-                <span class="text-muted">{{ \DRP\DeviceBackups\Helper::localTime($check['checked_at']) }}</span>
-            @endif
-        </p>
+        @unless ($web600)
+            <p>
+                @include('device-backups::partials.ssh-state')
+                @if ($check)
+                    <span class="text-muted">{{ \DRP\DeviceBackups\Helper::localTime($check['checked_at']) }}</span>
+                @endif
+            </p>
+        @endunless
 
         <form id="backup-device-ssh" method="POST" action="{{ route('device-backups.backups.ssh.update', ['device' => $device->getKey()]) }}">
             @csrf
@@ -29,6 +31,7 @@
                 <label for="ssh-profile">Backup Profile</label>
                 <select id="ssh-profile" name="profile" class="form-control" required>
                     <option value="">Select a profile</option>
+                    <option value="sensaphone-web600" @selected(old('profile', $profile) === 'sensaphone-web600')>Sensaphone WEB600 (Modbus TCP)</option>
                     @foreach (['Switches and firewalls' => $switches, 'Routers and radios' => $fileProfiles, 'MikroTik and Netonix' => $exportProfiles, 'Servers' => $servers] as $group => $profiles)
                         <optgroup label="{{ $group }}">
                             @foreach ($profiles as $option)
@@ -60,55 +63,74 @@
                 @endforeach
             </fieldset>
 
-            <div class="form-group">
-                <label for="ssh-user">SSH Username</label>
-                <input id="ssh-user" name="ssh_user" class="form-control" value="{{ old('ssh_user', $user) }}" required>
-            </div>
-
-            <div class="form-group">
-                <label for="ssh-password">SSH Password</label>
-                <input type="password" id="ssh-password" name="ssh_password" class="form-control" autocomplete="new-password"
-                    @if ($hasPassword) placeholder="Leave blank to keep the current password" @else required @endif>
-            </div>
-
-            <div class="form-group">
-                <label for="ssh-port">SSH Port</label>
-                <input type="number" id="ssh-port" name="ssh_port" class="form-control" min="1" max="65535"
-                    value="{{ old('ssh_port', $port) }}" required>
-            </div>
-
-            <div class="form-group">
-                <label for="ssh-fingerprint">Verified Host Key Fingerprint</label>
-                <div class="input-group">
-                    <input id="ssh-fingerprint" name="fingerprint" class="form-control" placeholder="SHA256:…"
-                        value="{{ old('fingerprint', $fingerprint) }}" required>
-                    <span class="input-group-btn">
-                        <button type="button" class="btn btn-default" id="read-device-host-key"
-                            data-url="{{ route('device-backups.backups.ssh.fingerprint', ['device' => $device->getKey()]) }}">Read Host
-                            Key</button>
-                    </span>
+            <fieldset id="web600-backup-settings" @if (old('profile', $profile) !== 'sensaphone-web600') hidden disabled @endif>
+                <div class="form-group">
+                    <label for="web600-port">Modbus TCP Port</label>
+                    <input type="number" id="web600-port" name="modbus_port" class="form-control" min="1" max="65535"
+                        value="{{ old('modbus_port', $modbusPort) }}" required>
                 </div>
-                <p id="device-host-key-result" class="help-block" role="status" hidden></p>
-            </div>
-
-            <fieldset class="form-group">
-                <legend>Switch CLI Settings</legend>
-                <label for="ssh-prompt">CLI Hostname</label>
-                <input class="form-control" id="ssh-prompt" name="prompt_name" value="{{ old('prompt_name', $promptName) }}">
-                <span class="help-block">EdgeSwitch detects the CLI hostname automatically.</span>
-
-                <label for="ssh-enable">Enable Password</label>
-                <input type="password" class="form-control" id="ssh-enable" name="enable_password" autocomplete="new-password"
-                    @if ($hasEnablePassword) placeholder="Leave blank to keep the current password" @endif>
-                @if ($hasEnablePassword)
-                    <div class="checkbox">
-                        <label><input type="checkbox" name="clear_enable" value="1" @checked(old('clear_enable'))> Clear the saved
-                            enable password</label>
-                    </div>
-                @endif
+                <div class="form-group">
+                    <label for="web600-byte-order">Modbus Byte Order</label>
+                    <select id="web600-byte-order" name="byte_order" class="form-control">
+                        <option value="modbus" @selected(old('byte_order', $byteOrder) === 'modbus')>Modbus default</option>
+                        <option value="network" @selected(old('byte_order', $byteOrder) === 'network')>Network byte order</option>
+                        <option value="little" @selected(old('byte_order', $byteOrder) === 'little')>Little-endian</option>
+                    </select>
+                    <p class="help-block">Match the Bit Representation setting on the WEB600. The backup reads configuration over Modbus TCP.</p>
+                </div>
             </fieldset>
 
-            <button class="btn btn-primary" type="submit">Save SSH Settings</button>
+            <fieldset id="backup-ssh-fields" @if (old('profile', $profile) === 'sensaphone-web600') hidden disabled @endif>
+                <div class="form-group">
+                    <label for="ssh-user">SSH Username</label>
+                    <input id="ssh-user" name="ssh_user" class="form-control" value="{{ old('ssh_user', $user) }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="ssh-password">SSH Password</label>
+                    <input type="password" id="ssh-password" name="ssh_password" class="form-control" autocomplete="new-password"
+                        @if ($hasPassword) placeholder="Leave blank to keep the current password" @else required @endif>
+                </div>
+
+                <div class="form-group">
+                    <label for="ssh-port">SSH Port</label>
+                    <input type="number" id="ssh-port" name="ssh_port" class="form-control" min="1" max="65535"
+                        value="{{ old('ssh_port', $port) }}" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="ssh-fingerprint">Verified Host Key Fingerprint</label>
+                    <div class="input-group">
+                        <input id="ssh-fingerprint" name="fingerprint" class="form-control" placeholder="SHA256:…"
+                            value="{{ old('fingerprint', $fingerprint) }}" required>
+                        <span class="input-group-btn">
+                            <button type="button" class="btn btn-default" id="read-device-host-key"
+                                data-url="{{ route('device-backups.backups.ssh.fingerprint', ['device' => $device->getKey()]) }}">Read Host
+                                Key</button>
+                        </span>
+                    </div>
+                    <p id="device-host-key-result" class="help-block" role="status" hidden></p>
+                </div>
+
+                <fieldset class="form-group">
+                    <legend>Switch CLI Settings</legend>
+                    <label for="ssh-prompt">CLI Hostname</label>
+                    <input class="form-control" id="ssh-prompt" name="prompt_name" value="{{ old('prompt_name', $promptName) }}">
+                    <span class="help-block">EdgeSwitch detects the CLI hostname automatically.</span>
+
+                    <label for="ssh-enable">Enable Password</label>
+                    <input type="password" class="form-control" id="ssh-enable" name="enable_password" autocomplete="new-password"
+                        @if ($hasEnablePassword) placeholder="Leave blank to keep the current password" @endif>
+                    @if ($hasEnablePassword)
+                        <div class="checkbox">
+                            <label><input type="checkbox" name="clear_enable" value="1" @checked(old('clear_enable'))> Clear the saved
+                                enable password</label>
+                        </div>
+                    @endif
+                </fieldset>
+            </fieldset>
+
+            <button class="btn btn-primary" type="submit">Save Backup Settings</button>
             <a class="btn btn-default" href="{{ route('device-backups.backups.ssh.index') }}">Back to SSH Status</a>
         </form>
 
@@ -117,11 +139,11 @@
             <form method="POST" class="form-inline tw:inline-block"
                 action="{{ route('device-backups.backups.ssh.check', ['device' => $device->getKey()]) }}">
                 @csrf
-                <button type="submit" class="btn btn-default">Test Saved SSH Settings</button>
+                <button type="submit" class="btn btn-default">{{ $web600 ? 'Test Modbus Connection' : 'Test Saved SSH Settings' }}</button>
             </form>
             <form method="POST" class="form-inline tw:inline-block"
                 action="{{ route('device-backups.backups.ssh.remove', ['device' => $device->getKey()]) }}"
-                onsubmit="return confirm('Remove the saved SSH credentials and stop backing up this device?')">
+                onsubmit="return confirm('Remove the saved settings and stop backing up this device?')">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="btn btn-default">Remove Enrollment</button>
@@ -134,7 +156,12 @@
     <script>
         const backupProfile = document.getElementById('ssh-profile');
         const serverBackupPaths = document.getElementById('server-backup-paths');
+        const web600Settings = document.getElementById('web600-backup-settings');
+        const sshFields = document.getElementById('backup-ssh-fields');
         const updateBackupPaths = () => {
+            const modbus = backupProfile.value === 'sensaphone-web600';
+            web600Settings.hidden = web600Settings.disabled = !modbus;
+            sshFields.hidden = sshFields.disabled = modbus;
             const groups = backupProfile.selectedOptions[0]?.dataset.pathGroups?.split(' ').filter(Boolean) ?? [];
             serverBackupPaths.hidden = groups.length === 0;
             serverBackupPaths.querySelectorAll('[data-backup-group]').forEach((row) => {

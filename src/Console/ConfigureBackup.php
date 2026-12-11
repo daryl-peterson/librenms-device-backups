@@ -7,6 +7,7 @@ use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\ServerPaths;
 use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\Target;
+use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\PluginDb;
 use Illuminate\Console\Command;
 
@@ -17,9 +18,11 @@ final class ConfigureBackup extends Command {
         {--server-path=* : Linux server file or directory to back up}
         {--dns-path=* : DNS file or directory to back up}
         {--dhcp-path=* : DHCP file or directory to back up}
+        {--modbus-port=502 : WEB600 Modbus TCP port}
+        {--byte-order=modbus : WEB600 byte order (modbus, network, or little)}
         {--disable : Remove this device from backup runs}';
 
-    protected $description = 'Enroll a LibreNMS device for SSH backups';
+    protected $description = 'Enroll a LibreNMS device for configuration backups';
 
     public function handle(): int {
         if (!PluginDb::isReady()) {
@@ -49,6 +52,21 @@ final class ConfigureBackup extends Command {
         if (!in_array($profile, $profiles, true)) {
             $this->error('Choose a supported --profile: ' . implode(', ', $profiles));
             return self::FAILURE;
+        }
+        if ($profile === Web600Collector::PROFILE) {
+            $settings = ['profile' => $profile, 'port' => $this->option('modbus-port'), 'byte_order' => $this->option('byte-order')];
+            try {
+                Web600Collector::validate($settings);
+            } catch (BackupFailure $e) {
+                $this->error($e->getMessage());
+                return self::FAILURE;
+            }
+            if (!Target::save($device, $settings)) {
+                $this->error('Could not save the WEB600 backup settings.');
+                return self::FAILURE;
+            }
+            $this->info("Device $id enrolled with the $profile profile.");
+            return self::SUCCESS;
         }
         if (!$this->input->isInteractive()) {
             $this->error('Run this command interactively to enter SSH credentials.');

@@ -24,6 +24,7 @@ use DRP\DeviceBackups\Backup\ServerPaths;
 use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
+use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Middleware\RequireBackupDatabase;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\TraitValidateAdmin;
@@ -93,6 +94,7 @@ final class DeviceSshController extends Controller {
         $this->authorizePlugin($device);
         $enrolled = Target::revision($device) !== null;
         $settings = $this->saved($device);
+        $web600 = ($settings['profile'] ?? Target::profile($device)) === Web600Collector::PROFILE;
 
         return view('device-backups::ssh-settings', [
             'plugin' => $this->plugin,
@@ -101,7 +103,10 @@ final class DeviceSshController extends Controller {
             'unreadable' => $enrolled && $settings === [],
             'profile' => $settings['profile'] ?? Target::profile($device),
             'user' => $settings['user'] ?? '',
-            'port' => $settings['port'] ?? 22,
+            'port' => $web600 ? 22 : ($settings['port'] ?? 22),
+            'web600' => $web600,
+            'modbusPort' => $web600 ? ($settings['port'] ?? Web600Collector::DEFAULT_PORT) : Web600Collector::DEFAULT_PORT,
+            'byteOrder' => $settings['byte_order'] ?? 'modbus',
             'fingerprint' => $settings['fingerprint'] ?? '',
             'promptName' => Target::promptName($device, $settings),
             'hasPassword' => isset($settings['password']) && $settings['password'] !== '',
@@ -134,6 +139,29 @@ final class DeviceSshController extends Controller {
         $fields = ['profile', 'ssh_user', 'ssh_port', 'fingerprint', 'prompt_name', 'clear_enable'];
 
         $profile = $request->input('profile');
+        if ($profile === Web600Collector::PROFILE) {
+            $input = $request->only('modbus_port', 'byte_order');
+            $validator = Validator::make($input, [
+                'modbus_port' => ['required', 'integer', 'between:1,65535'],
+                'byte_order' => ['required', Rule::in(Web600Collector::BYTE_ORDERS)],
+            ]);
+            if ($validator->fails()) {
+                return $redirect->withErrors($validator)->withInput(['profile' => $profile] + array_filter($input, 'is_scalar'));
+            }
+            try {
+                $updated = Target::save($device, [
+                    'profile' => $profile,
+                    'port' => (int) $input['modbus_port'],
+                    'byte_order' => $input['byte_order'],
+                ]);
+            } catch (QueryException) {
+                $updated = false;
+            }
+
+            return $updated
+                ? $redirect->with('success', 'WEB600 backup settings saved.')
+                : $redirect->with('error', 'Could not save the WEB600 backup settings.');
+        }
         $switch = in_array($profile, Target::SWITCHES, true);
         $needsCliHostname = is_string($profile) && Target::needsCliHostname($profile);
         $groups = is_string($profile) ? ServerPaths::groups($profile) : [];
@@ -216,7 +244,16 @@ final class DeviceSshController extends Controller {
 
         $settings = $this->saved($device);
         if ($settings === []) {
-            return $redirect->with('error', 'Save valid device SSH settings before testing.');
+            return $redirect->with('error', 'Save valid backup settings before testing.');
+        }
+
+        if (($settings['profile'] ?? null) === Web600Collector::PROFILE) {
+            try {
+                Web600Collector::run($device, $settings);
+                return $redirect->with('success', 'WEB600 Modbus configuration read succeeded.');
+            } catch (BackupFailure $e) {
+                return $redirect->with('error', $e->getMessage());
+            }
         }
 
         try {

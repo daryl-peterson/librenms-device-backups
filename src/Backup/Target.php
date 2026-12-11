@@ -42,6 +42,7 @@ final class Target {
             'ios', 'iosxe' => 'ios',
             'nxos' => 'nxos',
             'asa' => 'asa',
+            Web600Collector::PROFILE => Web600Collector::PROFILE,
             'timos' => 'timos',
             'dnos', 'powerconnect' => 'dell',
             'edgeos', 'airos', 'routeros', 'netonix' => $device->os,
@@ -60,7 +61,18 @@ final class Target {
      * @since 0.0.1
      */
     public static function profiles(): array {
-        return [...self::SWITCHES, ...array_keys(self::CONFIG_FILES), ...array_keys(self::CONFIG_EXPORTS), ...self::SERVERS];
+        return [...self::SWITCHES, ...array_keys(self::CONFIG_FILES), ...array_keys(self::CONFIG_EXPORTS), Web600Collector::PROFILE, ...self::SERVERS];
+    }
+
+    public static function isWeb600(Device $device): bool {
+        if (self::profile($device) === Web600Collector::PROFILE) {
+            return true;
+        }
+        try {
+            return (self::get($device)['profile'] ?? null) === Web600Collector::PROFILE;
+        } catch (BackupFailure | \Illuminate\Contracts\Encryption\DecryptException | \JsonException) {
+            return false;
+        }
     }
 
     /**
@@ -84,6 +96,9 @@ final class Target {
      * @since 0.0.1
      */
     public static function archiveMember(string $profile): string {
+        if ($profile === Web600Collector::PROFILE) {
+            return Web600Collector::CONFIGURATION;
+        }
         if (isset(self::CONFIG_FILES[$profile])) {
             return basename(self::CONFIG_FILES[$profile]);
         }

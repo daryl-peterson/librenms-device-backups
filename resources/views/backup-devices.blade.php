@@ -22,9 +22,12 @@
             <label for="backup-device-search" style="margin-left: .5em;">Find a Device</label>
             <input id="backup-device-search" name="search" class="form-control" value="{{ $search }}"
                 placeholder="Hostname or device ID">
+            @if ($direction === 'desc')
+                <input type="hidden" name="direction" value="desc">
+            @endif
             <button type="submit" class="btn btn-default">Search</button>
             @if ($search !== '')
-                <a class="btn btn-link" href="{{ route($plugin->name . '.backups.devices') }}">Clear Search</a>
+                <a class="btn btn-link" href="{{ route($plugin->name . '.backups.devices', ['direction' => $direction === 'desc' ? 'desc' : null]) }}">Clear Search</a>
             @endif
         </form>
 
@@ -32,7 +35,14 @@
             <table class="table table-striped">
                 <thead>
                     <tr>
-                        <th scope="col">Device</th>
+                        <th scope="col" aria-sort="{{ $direction === 'asc' ? 'ascending' : 'descending' }}">
+                            <a href="{{ route($plugin->name . '.backups.devices', [
+                                'search' => $search !== '' ? $search : null,
+                                'direction' => $direction === 'asc' ? 'desc' : null,
+                            ]) }}">
+                                Device <i class="fa {{ $direction === 'asc' ? 'fa-sort-up' : 'fa-sort-down' }}" aria-hidden="true"></i>
+                            </a>
+                        </th>
                         <th scope="col">Enrollment</th>
                         <th scope="col">Latest Attempt</th>
                         <th scope="col">Run started</th>
@@ -55,7 +65,7 @@
 
 
                                 <a href="{{ route($plugin->name . '.backups.ssh.edit', ['device' => $device->getKey()]) }}"
-                                    class="btn btn-info mr-3" role="button" title="SSH Settings" aria-label="SSH Settings">
+                                    class="btn btn-info mr-3" role="button" title="Backup Settings" aria-label="Backup Settings">
                                     <i class="fa fa-cogs fa-lg" aria-hidden="true"></i>
                                 </a>
 
@@ -67,6 +77,7 @@
                                         'from' => 'devices',
                                         'search' => $search,
                                         'page' => $devices->currentPage(),
+                                        'direction' => $direction === 'desc' ? 'desc' : null,
                                     ],
                                 ])
                             </td>

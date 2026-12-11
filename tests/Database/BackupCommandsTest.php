@@ -4,6 +4,7 @@ namespace DRP\DeviceBackups\Tests\Database;
 
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\Target;
+use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Console\ConfigureBackup;
 use DRP\DeviceBackups\Console\ExportBackup;
 use DRP\DeviceBackups\Console\ProcessManualBackups;
@@ -72,6 +73,15 @@ final class BackupCommandsTest extends PluginTestCase {
             'dns' => ['/etc/bind', '/var/cache/bind'],
             'dhcp' => ['/etc/kea'],
         ], Target::get($device)['server_paths']);
+    }
+
+    public function testWeb600CanEnrollWithoutSshAndPassLocalBackupCheck(): void {
+        $device = $this->device(['os' => Web600Collector::PROFILE, 'hostname' => 'web600.example.test']);
+        $input = ['device' => (string) $device->getKey()];
+        $this->assertCommand(ConfigureBackup::class, $input + ['--modbus-port' => '0'], Command::FAILURE, 'Check the WEB600');
+        $this->assertCommand(ConfigureBackup::class, $input, Command::SUCCESS, 'enrolled with the sensaphone-web600 profile');
+        self::assertSame(['profile' => Web600Collector::PROFILE, 'port' => '502', 'byte_order' => 'modbus'], Target::get($device));
+        $this->assertCommand(RunBackups::class, $input + ['--check' => true], Command::SUCCESS, '1 device(s) enrolled');
     }
 
     public function testExportValidatesTheIdAndProtectsExistingFiles(): void {

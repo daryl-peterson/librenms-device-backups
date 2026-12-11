@@ -5,6 +5,7 @@ namespace DRP\DeviceBackups\Tests\Database;
 use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\BackupStore;
+use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Tests\Support\DatabaseTestCase;
 use Illuminate\Support\Facades\DB;
 
@@ -76,6 +77,26 @@ final class BackupStoreTest extends DatabaseTestCase {
             self::assertSame(1, DB::table('device_backup_results')->count());
             self::assertGreaterThan(0, DB::table('device_backup_chunks')->where('result_id', $previous)->count());
         }
+    }
+
+    public function testProgrammingUploadsHaveIndependentRetentionAndLatestDownload(): void {
+        $store = new BackupStore();
+        [$archive, $metadata] = $this->backupFixture($store);
+        $text = array_replace($metadata, ['profile' => Web600Collector::PROFILE]);
+        $primary = $store->record($text, $archive, archiveLimit: 1);
+        $programming = array_replace($metadata, ['profile' => Web600Collector::PROGRAMMING_PROFILE]);
+        $oldSecondary = $store->recordUpload($programming, $archive, 1)['id'];
+        $secondary = $store->recordUpload($programming, $archive, 1)['id'];
+        self::assertSame($primary, $store->findDownload(12)->id);
+        self::assertSame($primary, $store->latestAttempts([12])[12]->id);
+        self::assertSame([$primary], $store->recentDownloads(12)->pluck('id')->all());
+        self::assertSame($secondary, $store->latestWeb600Programming(12)->id);
+        self::assertNull($store->findDownload(12, $oldSecondary));
+
+        $newPrimary = $store->record($text, $archive, archiveLimit: 1);
+        self::assertSame($newPrimary, $store->findDownload(12)->id);
+        self::assertNull($store->findDownload(12, $primary));
+        self::assertSame($secondary, $store->findDownload(12, $secondary)->id);
     }
 
     public function testUnchangedAttemptsDoNotUseARetentionSlot(): void {

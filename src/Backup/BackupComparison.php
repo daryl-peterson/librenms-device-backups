@@ -16,7 +16,7 @@ final class BackupComparison {
         return $profile !== null && $profile === ($previous->profile ?? null)
             && (in_array($profile, Target::SWITCHES, true)
                 || isset(Target::CONFIG_FILES[$profile])
-                || $profile === 'routeros');
+                || in_array($profile, ['routeros', Web600Collector::PROFILE], true));
     }
 
     public static function compare(

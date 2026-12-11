@@ -42,7 +42,7 @@
                             <td>
                                 <a class="btn btn-default btn-sm"
                                     href="{{ route('device-backups.backups.ssh.edit', ['device' => $device->getKey()]) }}">
-                                    {{ $enrolled ? 'Edit SSH' : 'Configure SSH' }}
+                                    {{ $enrolled ? 'Edit Backup Settings' : 'Configure Backup' }}
                                 </a>
                                 @if ($enrolled)
                                     <form method="POST" class="form-inline tw:inline-block"
@@ -51,7 +51,7 @@
                                         <input type="hidden" name="from" value="status">
                                         <input type="hidden" name="search" value="{{ $search }}">
                                         <input type="hidden" name="page" value="{{ $devices->currentPage() }}">
-                                        <button type="submit" class="btn btn-default btn-sm">Test SSH</button>
+                                        <button type="submit" class="btn btn-default btn-sm">Test Connection</button>
                                     </form>
                                 @endif
                             </td>

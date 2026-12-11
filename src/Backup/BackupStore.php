@@ -88,12 +88,24 @@ final class BackupStore {
         return $this->recordAttempt($result, $archive, $archiveLimit);
     }
 
+    /** Publish a verified upload and its completed run together. */
+    public function recordUpload(array $result, string $archive, int $archiveLimit): array {
+        return $this->db->transaction(function () use ($result, $archive, $archiveLimit): array {
+            $result['run_id'] = $this->start();
+            $attempt = $this->recordCapture($result, $archive, $archiveLimit);
+            $this->finish($result['run_id'], false, 'not_sent');
+
+            return $attempt;
+        }, 3);
+    }
+
     private function recordAttempt(array $result, ?string $archive, int $archiveLimit): array {
         return $this->db->transaction(function () use ($result, $archive, $archiveLimit): array {
             $device = $result['device_id'];
             $fingerprint = $result['content_sha256'] ?? null;
+            $programming = ($result['profile'] ?? null) === Web600Collector::PROGRAMMING_PROFILE;
             if ($archive !== null && $result['status'] === 'success' && $fingerprint !== null) {
-                $latest = $this->storedArchives($device)->orderByDesc('id')->lockForUpdate()->first(['content_sha256']);
+                $latest = $this->storedArchives($device, $programming)->orderByDesc('id')->lockForUpdate()->first(['content_sha256']);
                 if ($latest !== null && $latest->content_sha256 === $fingerprint) {
                     $result['status'] = 'unchanged';
                     $result['sha256'] = null;
@@ -107,13 +119,13 @@ final class BackupStore {
                 $this->storeArchive($id, $archive, $result);
                 if ($result['status'] === 'success' && $fingerprint !== null) {
                     // A return to an older configuration is a change. Keep its newest copy.
-                    $duplicates = $this->storedArchives($device)->where('content_sha256', $fingerprint)->where('id', '<', $id);
+                    $duplicates = $this->storedArchives($device, $programming)->where('content_sha256', $fingerprint)->where('id', '<', $id);
                     $this->removeArchives($duplicates);
                 }
             }
 
             if ($archiveLimit > 0 && ($archive !== null && $result['status'] === 'success' || $result['status'] === 'unchanged')) {
-                $this->expireArchives($device, $archiveLimit);
+                $this->expireArchives($device, $archiveLimit, $programming);
             }
 
             return ['id' => $id, 'status' => $result['status']];
@@ -153,14 +165,15 @@ final class BackupStore {
         }
     }
 
-    private function storedArchives(int $device): Builder {
-        return $this->db->table('device_backup_results')
+    private function storedArchives(int $device, bool $programming): Builder {
+        $query = $this->db->table('device_backup_results')
             ->where('device_id', $device)->where('status', 'success')
             ->whereNotNull('sha256')->where('archive_bytes', '>', 0);
+        return $programming ? $query->where('profile', Web600Collector::PROGRAMMING_PROFILE) : $this->excludeProgramming($query, 'profile');
     }
 
-    private function expireArchives(int $device, int $limit): void {
-        $archives = $this->storedArchives($device);
+    private function expireArchives(int $device, int $limit, bool $programming): void {
+        $archives = $this->storedArchives($device, $programming);
         $oldestKept = (clone $archives)->orderByDesc('id')->offset($limit - 1)->value('id');
         if ($oldestKept === null) {
             return;
@@ -258,7 +271,7 @@ final class BackupStore {
      * @since 0.0.1
      */
     public function latestAttempts(array $devices): Collection {
-        $latest = $this->db->table('device_backup_results')
+        $latest = $this->excludeProgramming($this->db->table('device_backup_results'), 'profile')
             ->selectRaw('max(id) as id')
             ->whereIn('device_id', $devices)
             ->groupBy('device_id');
@@ -276,14 +289,25 @@ final class BackupStore {
      * @since 0.0.1
      */
     public function findDownload(int $device, ?int $id = null): ?object {
-        return $this->downloadable()->where('results.device_id', $device)
-            ->when($id !== null, fn(Builder $query) => $query->where('results.id', $id))
-            ->orderByDesc('results.id')->first();
+        $query = $this->downloadable()->where('results.device_id', $device);
+        return $id === null
+            ? $this->excludeProgramming($query, 'results.profile')->orderByDesc('results.id')->first()
+            : $query->where('results.id', $id)->first();
     }
 
     public function recentDownloads(int $device): Collection {
-        return $this->downloadable()->where('results.device_id', $device)
+        return $this->excludeProgramming($this->downloadable(), 'results.profile')->where('results.device_id', $device)
             ->orderByDesc('results.id')->limit(2)->get();
+    }
+
+    public function latestWeb600Programming(int $device): ?object {
+        return $this->downloadable()->where('results.device_id', $device)
+            ->where('results.profile', Web600Collector::PROGRAMMING_PROFILE)->orderByDesc('results.id')->first();
+    }
+
+    private function excludeProgramming(Builder $query, string $column): Builder {
+        return $query->where(fn (Builder $profiles) => $profiles
+            ->whereNull($column)->orWhere($column, '<>', Web600Collector::PROGRAMMING_PROFILE));
     }
 
     /**

@@ -4,20 +4,24 @@ namespace DRP\DeviceBackups\Controllers;
 
 use App\Models\Device;
 
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
+use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupComparison;
 use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\Target;
+use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Helper;
 use DRP\DeviceBackups\Middleware\RequireBackupDatabase;
 use DRP\DeviceBackups\PluginData;
@@ -91,9 +95,10 @@ final class BackupController extends Controller {
     public function devices(Request $request, ManualBackupRequests $requests): View|RedirectResponse {
         $store = $this->store();
         $search = $this->searchTerm($request->query('search'));
+        $direction = $request->query('direction') === 'desc' ? 'desc' : 'asc';
         $inventory = Target::inventory($search)->withExists([
             'attribs as backup_enrolled' => fn($query) => $query->where('attrib_type', Target::ATTRIBUTE),
-        ])->simplePaginate(25)->withQueryString();
+        ])->reorder()->orderByRaw('LOWER(hostname) ' . $direction)->orderBy('device_id')->simplePaginate(25)->withQueryString();
 
         try {
             $deviceIds = $inventory->getCollection()->modelKeys();
@@ -105,6 +110,7 @@ final class BackupController extends Controller {
                 'attempts' => $store->latestAttempts($deviceIds),
                 'pendingRequests' => $requests->pendingFor($deviceIds),
                 'search' => $search,
+                'direction' => $direction,
             ]);
         } catch (QueryException) {
             return $this->backupDatabaseSettings();
@@ -140,6 +146,8 @@ final class BackupController extends Controller {
                 'sort' => $sort,
                 'direction' => $direction,
                 'latest' => $archives->first(),
+                'isWeb600' => $model !== null && Target::isWeb600($model),
+                'latestProgramming' => $store->latestWeb600Programming($device),
                 'canCompare' => BackupComparison::supports($archives->first(), $archives->get(1)),
                 'manualRequest' => $requests->pending($device) ?? $requests->latest($device),
                 'canStartBackup' => $model !== null && !$model->disabled && Target::revision($model) !== null,
@@ -181,6 +189,7 @@ final class BackupController extends Controller {
             ? redirect()->route('device-backups.backups.devices', [
                 'search' => $search !== '' ? $search : null,
                 'page' => filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]) ?: null,
+                'direction' => $request->query('direction') === 'desc' ? 'desc' : null,
             ])
             : redirect()->route('device-backups.backups.history', ['device' => $device->getKey()]);
 
@@ -210,6 +219,73 @@ final class BackupController extends Controller {
             $queued ? 'success' : 'info',
             $queued ? "Backup #$id queued. LibreNMS will pick it up on a scheduler pass." : "Backup #$id is already queued or running.",
         );
+    }
+
+    public function upload(Request $request, Device $device): RedirectResponse {
+        $store = $this->store();
+        Gate::authorize('view', $device);
+        $redirect = redirect()->route('device-backups.backups.history', ['device' => $device->getKey()]);
+        $file = $request->file('configuration');
+        $size = $file instanceof UploadedFile && $file->isValid() ? $file->getSize() : 0;
+        if ($size < 1 || $size > 16 * 1024 ** 2) {
+            return $redirect->with('error', 'Select a nonempty configuration file up to 16 MiB. The server may enforce a smaller limit.');
+        }
+        $isWeb600 = Target::isWeb600($device);
+        if ($isWeb600 && strcasecmp($file->getClientOriginalName(), Web600Collector::PROGRAMMING) !== 0) {
+            return $redirect->with('error', 'Choose the WEB600 programming.bin file from Setup → Admin → Programming Save.');
+        }
+
+        $password = config('device-backups.archive_password');
+        if (!is_string($password) || $password === '') {
+            return $redirect->with('error', 'Set DEVICE_BACKUPS_ARCHIVE_PASSWORD before uploading a backup.');
+        }
+
+        $temp = tmpfile();
+        if ($temp === false) {
+            return $redirect->with('error', 'Could not prepare storage for the uploaded backup.');
+        }
+        $archive = stream_get_meta_data($temp)['uri'] . '.zip';
+
+        try {
+            Archives::verifyAvailable();
+            Archives::checkSpace(dirname($archive), max(0, (int) config('device-backups.reserve_bytes')) + $size);
+            $member = trim(substr(preg_replace('/[^a-zA-Z0-9._-]+/', '_', $file->getClientOriginalName()), 0, 160), '._-');
+            $member = $isWeb600 ? Web600Collector::PROGRAMMING : ($member !== '' ? $member : 'configuration.bin');
+            $source = $file->getPathname();
+            $fingerprint = hash_file('sha256', $source);
+            if ($fingerprint === false) {
+                throw new BackupFailure('Could not read the uploaded configuration.');
+            }
+            $checksum = Archives::zip($archive, $source, $member, $password);
+            $bytes = filesize($archive);
+            if ($bytes === false) {
+                throw new BackupFailure('Could not verify the size of the uploaded backup.');
+            }
+
+            $limit = (int) (PluginData::getSettings()['backups_per_device'] ?? 0);
+            $attempt = Target::withLockedDevice($device, static fn (Device $current): array => $store->recordUpload([
+                'device_id' => $current->getKey(),
+                'hostname' => $current->hostname,
+                'profile' => $isWeb600 ? Web600Collector::PROGRAMMING_PROFILE : 'upload',
+                'status' => 'success',
+                'sha256' => $checksum,
+                'archive_bytes' => $bytes,
+                'content_sha256' => hash('sha256', "upload\0$member\0" . $fingerprint),
+            ], $archive, $limit));
+        } catch (BackupFailure $error) {
+            return $redirect->with('error', $error->getMessage());
+        } catch (QueryException | ModelNotFoundException) {
+            return $redirect->with('error', 'Could not store the uploaded backup for this device.');
+        } finally {
+            if (is_file($archive)) {
+                unlink($archive);
+            }
+            fclose($temp);
+        }
+
+        return $redirect->with('success', $attempt['status'] === 'unchanged'
+            ? 'This file matches the last upload. The existing archive is available for download.'
+            : 'Configuration uploaded and stored as an encrypted backup.');
     }
 
     /**
@@ -340,6 +416,9 @@ final class BackupController extends Controller {
 
         $name = trim(preg_replace('/[^A-Za-z0-9_.-]+/', '-', $name), '._-');
         $name = $name !== '' ? $name : "device-{$result->device_id}";
+        if (($result->profile ?? null) === Web600Collector::PROGRAMMING_PROFILE) {
+            $name .= '.programming';
+        }
         $date = Helper::localTime($result->run_started_at, 'YmdHs');
 
         return "$name.$date.zip";

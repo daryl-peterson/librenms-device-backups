@@ -5,10 +5,13 @@ namespace DRP\DeviceBackups\Tests\Database;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\Target;
+use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Controllers\BackupController;
 use DRP\DeviceBackups\Tests\Support\PluginTestCase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use ZipArchive;
 
 final class BackupControllerTest extends PluginTestCase {
     public function testStatusFiltersTheResultsAndShowsRunCounts(): void {
@@ -52,15 +55,32 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertTrue($data['canStartBackup']);
     }
 
+    public function testDevicesDefaultToCaseInsensitiveHostnameOrderAndCanReverseIt(): void {
+        $this->device(['hostname' => 'Zulu-edge']);
+        $this->device(['hostname' => 'alpha-edge']);
+        $this->device(['hostname' => 'Bravo-edge']);
+        $this->device(['hostname' => 'other']);
+        $controller = new BackupController();
+        $requests = new ManualBackupRequests();
+
+        $default = $controller->devices($this->request(), $requests)->getData();
+        self::assertSame('asc', $default['direction']);
+        self::assertSame(['alpha-edge', 'Bravo-edge', 'other', 'Zulu-edge'], $default['devices']->pluck('hostname')->all());
+
+        $reversed = $controller->devices($this->request('/?search=edge&direction=desc'), $requests)->getData();
+        self::assertSame('desc', $reversed['direction']);
+        self::assertSame(['Zulu-edge', 'Bravo-edge', 'alpha-edge'], $reversed['devices']->pluck('hostname')->all());
+    }
+
     public function testStartRequiresEnrollmentAndAvoidsDuplicateQueuedRequests(): void {
         $device = $this->device();
         $requests = new ManualBackupRequests();
         $controller = new BackupController();
-        $request = $this->request('/?from=devices&search=edge&page=2', 'POST');
+        $request = $this->request('/?from=devices&search=edge&page=2&direction=desc', 'POST');
 
         config(['device-backups.archive_password' => null]);
         $response = $controller->start($request, $device, $requests);
-        self::assertStringContainsString('search=edge&page=2', $response->getTargetUrl());
+        self::assertStringContainsString('search=edge&page=2&direction=desc', $response->getTargetUrl());
         self::assertStringContainsString('ARCHIVE_PASSWORD', $this->session->get('error'));
 
         config(['device-backups.archive_password' => 'test archive password']);
@@ -78,6 +98,42 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertStringContainsString('already queued', $this->session->get('info'));
         self::assertSame($queued->id, $requests->pending($device->getKey())->id);
         self::assertSame(1, DB::table('device_backup_runs')->count());
+    }
+
+    public function testUnenrolledDeviceCanUploadAndDownloadANativeConfiguration(): void {
+        $device = $this->device(['os' => 'sensaphone-web600']);
+        $controller = new BackupController();
+        $contents = "\0WEB600 fixture\xff";
+        $upload = function (string $data) use ($controller, $device): void {
+            $request = $this->request('/', 'POST');
+            $request->files->set('configuration', UploadedFile::fake()->createWithContent('programming.bin', $data));
+            $response = $controller->upload($request, $device);
+            self::assertStringEndsWith('/backups/devices/' . $device->getKey(), $response->getTargetUrl());
+        };
+
+        $upload('');
+        self::assertStringContainsString('nonempty configuration', $this->session->get('error'));
+        self::assertSame(0, DB::table('device_backup_runs')->count());
+
+        $upload($contents);
+        $upload($contents);
+        self::assertNull(Target::revision($device));
+        $store = new BackupStore();
+        $backup = $store->latestWeb600Programming($device->getKey());
+        self::assertSame(Web600Collector::PROGRAMMING_PROFILE, $backup->profile);
+        self::assertNull($store->findDownload($device->getKey()));
+        self::assertSame($backup->id, $store->findDownload($device->getKey(), $backup->id)->id);
+        self::assertSame('unchanged', $store->results(device: $device->getKey())->items()[0]->status);
+        self::assertSame(1, DB::table('device_backup_results')->whereNotNull('sha256')->count());
+
+        $path = $this->path('uploaded.zip');
+        $store->export($backup->id, $path);
+        $zip = new ZipArchive();
+        self::assertTrue($zip->open($path));
+        self::assertSame(ZipArchive::EM_AES_256, $zip->statName('programming.bin')['encryption_method']);
+        $zip->setPassword('test archive password');
+        self::assertSame($contents, $zip->getFromName('programming.bin'));
+        $zip->close();
     }
 
     public function testDownloadsVerifiedArchivesAndRejectsCorruptOrUnknownResults(): void {
