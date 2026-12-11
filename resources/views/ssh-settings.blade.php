@@ -110,6 +110,7 @@
                         </span>
                     </div>
                     <p id="device-host-key-result" class="help-block" role="status" hidden></p>
+                    <button type="button" class="btn btn-default" id="retry-device-host-key" hidden>Retry SSH Connection</button>
                 </div>
 
                 <fieldset class="form-group">
@@ -173,9 +174,10 @@
         backupProfile.addEventListener('change', updateBackupPaths);
         updateBackupPaths();
 
-        document.getElementById('read-device-host-key')?.addEventListener('click', async (event) => {
-            const button = event.currentTarget;
-            const form = button.form;
+        const readHostKey = document.getElementById('read-device-host-key');
+        const retryHostKey = document.getElementById('retry-device-host-key');
+        const requestHostKey = async (diagnose) => {
+            const form = readHostKey.form;
             const port = form.elements.ssh_port;
             if (!port.reportValidity()) {
                 return;
@@ -183,12 +185,12 @@
 
             const result = document.getElementById('device-host-key-result');
             result.hidden = false;
-            result.textContent = 'Reading the device host key…';
+            result.textContent = diagnose ? 'Retrying the SSH connection…' : 'Reading the device host key…';
             const timeout = new AbortController();
-            const timer = setTimeout(() => timeout.abort(), 12000);
-            button.disabled = true;
+            const timer = setTimeout(() => timeout.abort(), diagnose ? 22000 : 12000);
+            readHostKey.disabled = retryHostKey.disabled = true;
             try {
-                const response = await fetch(button.dataset.url, {
+                const response = await fetch(readHostKey.dataset.url, {
                     method: 'POST',
                     headers: {
                         Accept: 'application/json'
@@ -196,19 +198,26 @@
                     signal: timeout.signal,
                     body: new URLSearchParams({
                         _token: form.elements._token.value,
-                        port: port.value
+                        port: port.value,
+                        diagnose: diagnose ? '1' : '0'
                     }),
                 });
                 const data = await response.json();
                 result.textContent = response.ok ?
                     `The device presented ${data.fingerprint}. Verify it with the device console or administrator before entering it above.` :
                     (data.message ?? 'Could not read the device host key.');
+                retryHostKey.hidden = response.ok;
             } catch {
-                result.textContent = 'Could not read the device host key. Try again.';
+                result.textContent = timeout.signal.aborted
+                    ? 'The host key request timed out.'
+                    : 'Could not complete the host key request.';
+                retryHostKey.hidden = false;
             } finally {
                 clearTimeout(timer);
-                button.disabled = false;
+                readHostKey.disabled = retryHostKey.disabled = false;
             }
-        });
+        };
+        readHostKey?.addEventListener('click', () => requestHostKey(false));
+        retryHostKey?.addEventListener('click', () => requestHostKey(true));
     </script>
 @endpush

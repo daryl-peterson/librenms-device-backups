@@ -273,18 +273,25 @@ final class DeviceSshController extends Controller {
      */
     public function fingerprint(Request $request, Device $device): JsonResponse {
         $this->authorizePlugin($device);
-        $validator = Validator::make($request->only('port'), ['port' => ['required', 'integer', 'between:1,65535']]);
+        $validator = Validator::make($request->only('port', 'diagnose'), [
+            'port' => ['required', 'integer', 'between:1,65535'],
+            'diagnose' => ['sometimes', 'boolean'],
+        ]);
         if ($validator->fails()) {
             return response()->json(['message' => $validator->errors()->first()], 422);
         }
         $port = (int) $validator->validated()['port'];
+        $diagnose = $request->boolean('diagnose');
 
         try {
-            $ssh = new SSH2(SshConnection::host($device->hostname), $port, 5);
+            $ssh = new SSH2(SshConnection::host($device->hostname), $port, $diagnose ? 15 : 5);
 
             return response()->json(['fingerprint' => SshConnection::fingerprint($ssh)]);
-        } catch (BackupFailure | SshException) {
-            return response()->json(['message' => 'Could not read the host key. Check the device address and SSH port.'], 422);
+        } catch (BackupFailure | SshException $error) {
+            return response()->json(['message' => $diagnose
+                ? SshConnection::hostKeyFailureMessage($error)
+                : 'Could not read the host key. Check the device address and SSH port.',
+            ], 422);
         }
     }
 

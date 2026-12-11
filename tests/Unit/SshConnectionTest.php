@@ -7,6 +7,11 @@ use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use phpseclib4\Exception\ConnectionClosedException;
+use phpseclib4\Exception\NoSupportedAlgorithmsException;
+use phpseclib4\Exception\ServiceUnavailableException;
+use phpseclib4\Exception\TimeoutException;
+use phpseclib4\Exception\UnexpectedValueException;
 use phpseclib4\Net\SSH2;
 
 final class SshConnectionTest extends TestCase {
@@ -42,6 +47,23 @@ final class SshConnectionTest extends TestCase {
         $ssh->expects(self::once())->method('login')->with('operator', 'fixture-password')->willReturn(true);
 
         SshConnection::login($ssh, self::fingerprint(), 'operator', 'fixture-password');
+    }
+
+    #[DataProvider('hostKeyFailures')]
+    public function testHostKeyDiagnosticsUseFixedMessages(string $exception, string $reason): void {
+        $message = SshConnection::hostKeyFailureMessage(new $exception('untrusted connection details'));
+        self::assertStringContainsString($reason, $message);
+        self::assertStringNotContainsString('untrusted connection details', $message);
+    }
+
+    public static function hostKeyFailures(): array {
+        return [
+            'algorithms' => [NoSupportedAlgorithmsException::class, 'could not agree on SSH algorithms'],
+            'socket' => [ServiceUnavailableException::class, 'Could not open a connection'],
+            'timeout' => [TimeoutException::class, 'timed out'],
+            'closed' => [ConnectionClosedException::class, 'closed the SSH connection'],
+            'other' => [UnexpectedValueException::class, 'handshake failed'],
+        ];
     }
 
     public function testHostKeyMismatchNeverSendsThePassword(): void {

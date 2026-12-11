@@ -155,6 +155,10 @@ final class DeviceSshControllerTest extends PluginTestCase {
         $response = $controller->fingerprint($this->request('/', 'POST', ['port' => '22']), $device);
         self::assertSame(422, $response->getStatusCode());
         self::assertStringContainsString('Could not read the host key', $response->getContent());
+
+        $response = $controller->fingerprint($this->request('/', 'POST', ['port' => '22', 'diagnose' => '1']), $device);
+        self::assertSame(422, $response->getStatusCode());
+        self::assertStringContainsString('The SSH host must be a hostname or IP address.', $response->getContent());
     }
 
     public function testDatabaseErrorLeavesExistingEnrollmentUnchanged(): void {

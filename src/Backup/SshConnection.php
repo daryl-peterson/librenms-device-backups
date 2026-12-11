@@ -2,6 +2,11 @@
 
 namespace DRP\DeviceBackups\Backup;
 
+use phpseclib4\Exception\BaseException as SshException;
+use phpseclib4\Exception\ConnectionClosedException;
+use phpseclib4\Exception\NoSupportedAlgorithmsException;
+use phpseclib4\Exception\ServiceUnavailableException;
+use phpseclib4\Exception\TimeoutException;
 use phpseclib4\Net\SSH2;
 
 /**
@@ -51,6 +56,19 @@ final class SshConnection {
         }
 
         return 'SHA256:' . rtrim(base64_encode(hash('sha256', $key, true)), '=');
+    }
+
+    public static function hostKeyFailureMessage(BackupFailure|SshException $error): string {
+        if ($error instanceof BackupFailure) {
+            return $error->getMessage();
+        }
+        return match (true) {
+            $error instanceof NoSupportedAlgorithmsException => 'The SSH client and device could not agree on SSH algorithms.',
+            $error instanceof ServiceUnavailableException => 'Could not open a connection from the LibreNMS server. Check the device address, SSH port, and access rules.',
+            $error instanceof TimeoutException => 'The SSH handshake timed out before the client received a verified host key.',
+            $error instanceof ConnectionClosedException => 'The device closed the SSH connection before host key verification completed.',
+            default => 'The SSH handshake failed before host key verification completed. Check the device SSH logs.',
+        };
     }
 
     /**
