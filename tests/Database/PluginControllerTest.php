@@ -4,15 +4,20 @@ namespace DRP\DeviceBackups\Tests\Database;
 
 use Closure;
 use DRP\DeviceBackups\Controllers\PluginController;
+use DRP\DeviceBackups\Hooks\Settings;
 use DRP\DeviceBackups\PluginDb;
 use DRP\DeviceBackups\PluginSettings;
 use DRP\DeviceBackups\Tests\Support\MailFixture;
 use DRP\DeviceBackups\Tests\Support\PluginTestCase;
 use Illuminate\Database\Migrations\MigrationRepositoryInterface;
 use Illuminate\Database\Migrations\Migrator;
+use Illuminate\Auth\AuthManager;
+use Illuminate\Contracts\Auth\Factory as AuthFactory;
+use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\ViewErrorBag;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -32,6 +37,46 @@ final class PluginControllerTest extends PluginTestCase {
         self::assertTrue($view->getData()['databaseSaved']);
         self::assertTrue($view->getData()['databaseReady']);
         self::assertArrayNotHasKey('password', $view->getData()['database']);
+    }
+
+    public function testLibreNmsSettingsHookLinksToThePluginSettings(): void {
+        $hook = new Settings();
+        self::assertTrue($hook->authorize());
+        $data = $hook->handle();
+        $html = view($data['content_view'], $data['settings'])->render();
+        self::assertStringContainsString('href="http://localhost/plugin/device-backups/settings"', $html);
+    }
+
+    public function testSettingsRenderWithAndWithoutNewDebugRoutes(): void {
+        $this->saveDatabaseSettings();
+        $app = app();
+        $app->instance('session', $this->session);
+        config(['auth.defaults.guard' => 'fixture', 'auth.guards.fixture.driver' => 'fixture']);
+        $auth = new AuthManager($app);
+        $auth->extend('fixture', fn () => $app['auth']);
+        $app->instance(AuthFactory::class, $auth);
+        $layoutDirectory = $this->path('storage/layouts');
+        mkdir($layoutDirectory);
+        file_put_contents($layoutDirectory . '/librenmsv1.blade.php', "@yield('content')");
+        $app['view']->addLocation(dirname($layoutDirectory));
+        $app['view']->share('errors', new ViewErrorBag());
+        $app['router']->get('plugin/{plugin}', fn () => '')->name('plugin.page');
+        $app['router']->getRoutes()->refreshNameLookups();
+
+        $controller = new PluginController();
+        self::assertStringContainsString('Download Debug Log', $controller->settings()->render());
+
+        $olderRoutes = new RouteCollection();
+        foreach ($app['router']->getRoutes() as $route) {
+            if (!str_starts_with((string) $route->getName(), 'device-backups.debug-')) {
+                $olderRoutes->add($route);
+            }
+        }
+        $app['router']->setRoutes($olderRoutes);
+        $html = $controller->settings()->render();
+        self::assertStringContainsString('Database Settings', $html);
+        self::assertStringContainsString('./lnms route:clear', $html);
+        self::assertStringNotContainsString('Download Debug Log', $html);
     }
 
     public function testConnectionValidationAndSuccessReturnJson(): void {

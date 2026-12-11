@@ -55,7 +55,7 @@
             <div class="form-group">
                 <label for="backup_report_email">Backup Report Email</label>
                 <input type="email" class="form-control" id="backup_report_email" name="backup_report_email"
-                    value="{{ old('backup_report_email', $info['settings']['backup_report_email'] ?? '') }}"
+                    value="{{ old('backup_report_email', $plugin->settings['backup_report_email'] ?? '') }}"
                     aria-describedby="backup-report-email-help">
                 <p class="help-block" id="backup-report-email-help">Receives one summary after each scheduled backup run. Leave blank to
                     disable reports.</p>
@@ -88,15 +88,19 @@
         </form>
         <hr>
         <h2 class="h4">Backup Debug Logging</h2>
-        <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup, then download the log.</p>
-        <p>The log records backup stages and timing. It excludes passwords, SSH transcripts, and device configurations.</p>
-        <form method="POST" action="{{ route($plugin->name . '.debug-settings') }}">
-            @csrf
-            <button type="submit" name="enabled" value="{{ $debugEnabled ? '0' : '1' }}" class="btn btn-default">
-                {{ $debugEnabled ? 'Disable' : 'Enable' }} Debug Logging
-            </button>
-            <a href="{{ route($plugin->name . '.debug-download') }}" class="btn btn-default">Download Debug Log</a>
-        </form>
+        @if (\Illuminate\Support\Facades\Route::has([$plugin->name . '.debug-settings', $plugin->name . '.debug-download']))
+            <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup, then download the log.</p>
+            <p>The log records backup stages and timing. It excludes passwords, SSH transcripts, and device configurations.</p>
+            <form method="POST" action="{{ route($plugin->name . '.debug-settings') }}">
+                @csrf
+                <button type="submit" name="enabled" value="{{ $debugEnabled ? '0' : '1' }}" class="btn btn-default">
+                    {{ $debugEnabled ? 'Disable' : 'Enable' }} Debug Logging
+                </button>
+                <a href="{{ route($plugin->name . '.debug-download') }}" class="btn btn-default">Download Debug Log</a>
+            </form>
+        @else
+            <p class="alert alert-warning">The debug routes are unavailable. Run <code>./lnms route:clear</code> from the LibreNMS directory as the LibreNMS service user, then reload this page.</p>
+        @endif
     @endcomponent
 @endsection
 @push('scripts')

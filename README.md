@@ -26,7 +26,7 @@ cd /opt/librenms
 ./lnms plugin:enable device-backups
 ```
 
-During installation, Laravel's package discovery clears a route cache that is missing the **Device Backups** status route. If you pull route changes into a symlinked checkout, run `./lnms route:clear` and reload LibreNMS.
+During installation, Laravel's package discovery clears a route cache that is missing the **Device Backups** status or debug routes. If you pull route changes into a symlinked checkout, run `./lnms route:clear` and reload LibreNMS.
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
