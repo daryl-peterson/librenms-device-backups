@@ -8,6 +8,7 @@ use DRP\DeviceBackups\Console\ConfigureBackup;
 use DRP\DeviceBackups\Console\ExportBackup;
 use DRP\DeviceBackups\Console\ProcessManualBackups;
 use DRP\DeviceBackups\Console\RunBackups;
+use DRP\DeviceBackups\Controllers\PluginController;
 use DRP\DeviceBackups\PluginDb;
 use DRP\DeviceBackups\Tests\Support\MailFixture;
 use DRP\DeviceBackups\Tests\Support\PluginTestCase;
@@ -122,6 +123,31 @@ final class BackupCommandsTest extends PluginTestCase {
             'device' => (string) $device->getKey(), '--request' => (string) $id,
         ], Command::SUCCESS, '');
         self::assertSame(1, DB::table('device_backup_results')->count());
+    }
+
+    public function testDebugLoggingCanBeEnabledDownloadedAndDisabled(): void {
+        $device = $this->device();
+        self::assertTrue(Target::save($device, $this->enrollment(['port' => 0])));
+        $input = ['device' => (string) $device->getKey()];
+        $controller = new PluginController();
+
+        $this->assertCommand(RunBackups::class, $input, Command::FAILURE, 'Invalid device backup enrollment.');
+        self::assertStringContainsString('No backup debug entries', $controller->downloadDebugLog()->getContent());
+
+        $controller->saveDebugLogging($this->request('/', 'POST', ['enabled' => '1']));
+        $this->assertCommand(RunBackups::class, $input, Command::FAILURE, 'Invalid device backup enrollment.');
+        $response = $controller->downloadDebugLog();
+        self::assertStringContainsString('device-backups-debug.log', $response->headers->get('Content-Disposition'));
+        $log = $response->getContent();
+        $entry = json_decode($log, true, flags: JSON_THROW_ON_ERROR);
+        self::assertSame($device->getKey(), $entry['device_id']);
+        self::assertSame('failed', $entry['status']);
+        self::assertSame('load device enrollment', end($entry['steps'])['stage']);
+        self::assertStringNotContainsString('test SSH password', $log);
+
+        $controller->saveDebugLogging($this->request('/', 'POST', ['enabled' => '0']));
+        $this->assertCommand(RunBackups::class, $input, Command::FAILURE, 'Invalid device backup enrollment.');
+        self::assertSame($log, $controller->downloadDebugLog()->getContent());
     }
 
     public function testRunValidatesOptionsAndChecksEnrollmentWithoutDialingDevices(): void {

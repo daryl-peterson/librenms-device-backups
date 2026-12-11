@@ -11,11 +11,13 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\View\View;
 use LibreNMS\Util\Mail;
 
+use DRP\DeviceBackups\Backup\BackupDebugLog;
 use DRP\DeviceBackups\Log;
 use DRP\DeviceBackups\TraitHidePrivates;
 use DRP\DeviceBackups\PluginData;
@@ -70,14 +72,37 @@ class PluginController extends Controller {
         $database = PluginSettings::databaseSettings($this->plugin->settings);
         unset($database['password']);
 
-        $plugin = PluginData::getInstance();
-        Log::error('PLUGIN', $plugin);
-
         return view("{$this->plugin->name}::settings", [
             'plugin' => $this->plugin,
             'database' => $database,
             'databaseSaved' => PluginSettings::hasSavedDatabase($this->plugin->settings),
             'databaseReady' => PluginDb::isReady($this->plugin->settings),
+            'debugEnabled' => $this->plugin->settings[BackupDebugLog::SETTINGS_KEY] ?? false,
+        ]);
+    }
+
+    public function saveDebugLogging(Request $request): RedirectResponse {
+        $this->validateAdmin();
+        $enabled = $request->validate(['enabled' => ['required', 'boolean']])['enabled'];
+        try {
+            $saved = (new PluginSettings())->saveDebugLogging((bool) $enabled);
+        } catch (QueryException) {
+            $saved = false;
+        }
+
+        return $saved
+            ? $this->settingsResponse($request, true, 'success', 'Backup debug logging ' . ($enabled ? 'enabled.' : 'disabled.'))
+            : $this->settingsResponse($request, true, 'error', 'Could not save the debug logging setting.');
+    }
+
+    public function downloadDebugLog(): Response {
+        $this->validateAdmin();
+        $log = BackupDebugLog::read();
+
+        return response($log !== '' ? $log : "No backup debug entries are available.\n", 200, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="device-backups-debug.log"',
+            'Cache-Control' => 'private, no-store',
         ]);
     }
 

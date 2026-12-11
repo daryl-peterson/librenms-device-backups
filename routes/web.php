@@ -38,6 +38,11 @@ Route::middleware(['web', 'auth', 'can:plugin.admin'])->group(function () use ($
     // Save settings route
     Route::post("plugin/$plugin/settings/save", [PluginController::class, 'saveSettings'])
         ->name("$plugin.save-settings");
+
+    Route::post("plugin/$plugin/settings/debug", [PluginController::class, 'saveDebugLogging'])
+        ->name("$plugin.debug-settings");
+    Route::get("plugin/$plugin/settings/debug/download", [PluginController::class, 'downloadDebugLog'])
+        ->name("$plugin.debug-download");
 });
 
 

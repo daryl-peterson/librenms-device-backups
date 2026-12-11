@@ -27,10 +27,10 @@ final class Collector {
      *
      * @since 0.0.1
      */
-    public static function capture(SSH2 $ssh, string $hostname, #[\SensitiveParameter] array $settings, string $path): void {
+    public static function capture(SSH2 $ssh, string $hostname, #[\SensitiveParameter] array $settings, string $path, ?BackupDebugLog $debug = null): void {
         $profile = $settings['profile'];
         if (in_array($profile, Target::SWITCHES, true)) {
-            SwitchCliCollector::capture($ssh, $hostname, $profile, $settings['enable'], $path);
+            SwitchCliCollector::capture($ssh, $hostname, $profile, $settings['enable'], $path, $debug);
             return;
         }
         if (isset(Target::CONFIG_FILES[$profile])) {

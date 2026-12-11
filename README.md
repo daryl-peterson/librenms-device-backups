@@ -63,6 +63,10 @@ Each filled list creates its own tarball inside the device's encrypted ZIP. With
 
 An existing `DEVICE_BACKUPS_SCHEDULED=true` setting supplies the Friday 6 p.m. America/Chicago schedule until you save a schedule in the web interface.
 
+To troubleshoot a backup, open **Device Backups → Settings** and click **Enable Debug Logging**. Run a backup for the affected device, then use **Download Debug Log** on the same page. The log includes a device ID, run ID, outcome, and stage timings for each attempt. It excludes credentials, SSH transcripts, and configuration output. The log starts fresh when it reaches 256 KiB. **Disable Debug Logging** stops logging new runs and keeps the current log available for download.
+
+For switch profiles that require a **CLI Hostname**, enter the hostname from the device prompt without the trailing `#` or `>`. Hostname matching ignores letter case.
+
 ## CLI commands
 
 ```bash

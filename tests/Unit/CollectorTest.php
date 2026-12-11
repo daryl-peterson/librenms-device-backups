@@ -15,9 +15,9 @@ use ZipArchive;
 
 final class CollectorTest extends TemporaryFilesTestCase {
     public function testCapturesIosConfigurationAfterEnteringEnableMode(): void {
-        $configuration = "hostname router\ninterface GigabitEthernet0/1\n" . str_repeat("! example line\n", 80) . "end\n";
+        $configuration = "hostname ROUTER\ninterface GigabitEthernet0/1\n" . str_repeat("! example line\n", 80) . "end\n";
         $ssh = $this->shell(
-            ['router>', 'Password:', 'router#', 'router#', "show running-config\r\n" . $configuration . 'router#'],
+            ['Router>', 'Password:', 'Router#', 'Router#', "show running-config\r\n" . $configuration . 'Router#'],
             ["enable\n", "fixture-enable\n", "terminal length 0\n", "show running-config\n"],
         );
         $path = $this->path('running-config.txt');
@@ -25,6 +25,49 @@ final class CollectorTest extends TemporaryFilesTestCase {
         Collector::capture($ssh, 'router', ['profile' => 'ios', 'enable' => 'fixture-enable'], $path);
 
         self::assertSame($configuration, file_get_contents($path));
+    }
+
+    public function testCapturesAsaWithADifferentlyCasedPromptHostname(): void {
+        $configuration = "ASA Version 9.22(2)14\nhostname branch-asa\ninterface Ethernet1/1\n"
+            . str_repeat("! example line\n", 80) . ": end\n";
+        $ssh = $this->shell(
+            ['Branch-ASA>', 'Password:', 'Branch-ASA#', 'Branch-ASA#', "more system:running-config\r\n" . $configuration . 'Branch-ASA#'],
+            ["enable\n", "fixture-enable\n", "terminal pager 0\n", "more system:running-config\n"],
+        );
+        $path = $this->path('running-config.txt');
+
+        Collector::capture($ssh, 'branch-asa', ['profile' => 'asa', 'enable' => 'fixture-enable'], $path);
+
+        self::assertSame($configuration, file_get_contents($path));
+    }
+
+    #[DataProvider('mixedCaseSwitchPrompts')]
+    public function testCapturesOtherSwitchProfilesWithMixedCasePromptHostnames(
+        string $profile,
+        string $prompt,
+        string $pagination,
+        string $command,
+        string $header,
+        string $footer,
+    ): void {
+        $configuration = $header . "interface Ethernet1/1\n" . str_repeat("! example line\n", 80) . $footer;
+        $ssh = $this->shell(
+            [$prompt, $prompt, "$command\r\n" . $configuration . $prompt],
+            ["$pagination\n", "$command\n"],
+        );
+        $path = $this->path('running-config.txt');
+
+        Collector::capture($ssh, 'branch-sw', ['profile' => $profile, 'enable' => null], $path);
+
+        self::assertSame($configuration, file_get_contents($path));
+    }
+
+    public static function mixedCaseSwitchPrompts(): array {
+        return [
+            'NX-OS' => ['nxos', 'Branch-SW#', 'terminal length 0', 'show running-config', "hostname BRANCH-SW\n", ''],
+            'Dell' => ['dell', 'Branch-SW#', 'terminal length 0', 'show running-config', '', ''],
+            'TiMOS' => ['timos', 'A:Branch-SW#', 'environment no more', 'admin display-config', "# TiMOS\n", "# Finished\n"],
+        ];
     }
 
     public function testDetectsEdgeSwitchPromptAndAcceptsAShortConfiguration(): void {

@@ -16,6 +16,7 @@ namespace DRP\DeviceBackups;
 use Throwable;
 use App\Models\Plugin;
 use Closure;
+use DRP\DeviceBackups\Backup\BackupDebugLog;
 use DRP\DeviceBackups\Backup\BackupSchedule;
 use DRP\DeviceBackups\Log;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -123,6 +124,13 @@ class PluginSettings {
             }
 
             $settings['database_migrations'] = $version;
+            return $settings;
+        });
+    }
+
+    public function saveDebugLogging(bool $enabled): bool {
+        return $this->updateSettings(static function (array $settings) use ($enabled): array {
+            $settings[BackupDebugLog::SETTINGS_KEY] = $enabled;
             return $settings;
         });
     }

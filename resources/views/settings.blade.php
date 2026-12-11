@@ -86,6 +86,17 @@
             <button type="submit" name="database_action" value="migrate" class="btn btn-default" @disabled(!$databaseSaved)>Run
                 Migrations</button>
         </form>
+        <hr>
+        <h2 class="h4">Backup Debug Logging</h2>
+        <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup, then download the log.</p>
+        <p>The log records backup stages and timing. It excludes passwords, SSH transcripts, and device configurations.</p>
+        <form method="POST" action="{{ route($plugin->name . '.debug-settings') }}">
+            @csrf
+            <button type="submit" name="enabled" value="{{ $debugEnabled ? '0' : '1' }}" class="btn btn-default">
+                {{ $debugEnabled ? 'Disable' : 'Enable' }} Debug Logging
+            </button>
+            <a href="{{ route($plugin->name . '.debug-download') }}" class="btn btn-default">Download Debug Log</a>
+        </form>
     @endcomponent
 @endsection
 @push('scripts')

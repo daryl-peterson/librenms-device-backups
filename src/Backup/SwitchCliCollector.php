@@ -5,8 +5,9 @@ namespace DRP\DeviceBackups\Backup;
 use phpseclib4\Net\SSH2;
 
 final class SwitchCliCollector {
-    public static function capture(SSH2 $ssh, string $hostname, string $profile, #[\SensitiveParameter] ?string $enable, string $path): void {
-        $configuration = self::switchConfig($ssh, $hostname, $profile, $enable);
+    public static function capture(SSH2 $ssh, string $hostname, string $profile, #[\SensitiveParameter] ?string $enable, string $path, ?BackupDebugLog $debug = null): void {
+        $configuration = self::switchConfig($ssh, $hostname, $profile, $enable, $debug);
+        $debug?->step('stage configuration');
         if (file_put_contents($path, $configuration, LOCK_EX) !== strlen($configuration)) {
             throw new BackupFailure('Could not stage the running configuration.');
         }
@@ -19,20 +20,24 @@ final class SwitchCliCollector {
      * @param string $hostname
      * @param string $profile
      * @param string|null $enable
+     * @param BackupDebugLog|null $debug
      * @return string
      * @throws BackupFailure
      *
      * @since 0.0.1
      */
-    private static function switchConfig(SSH2 $ssh, string $hostname, string $profile, #[\SensitiveParameter] ?string $enable): string {
+    private static function switchConfig(SSH2 $ssh, string $hostname, string $profile, #[\SensitiveParameter] ?string $enable, ?BackupDebugLog $debug): string {
+        $hostnamePattern = '(?i:' . preg_quote($hostname, '~') . ')';
         $stem = match ($profile) {
             'edgeswitch' => '\([^()\r\n]+\)\h*',
-            'timos' => '\\*?[AB]:' . preg_quote($hostname, '~'),
-            default => preg_quote($hostname, '~'),
+            'timos' => '\\*?[AB]:' . $hostnamePattern,
+            default => $hostnamePattern,
         };
         $ssh->setWindowSize(200, 24);
         $ssh->setTimeout(15);
+        $debug?->step('open CLI shell');
         $ssh->openShell();
+        $debug?->step('wait for initial CLI prompt');
         $screen = SshCapture::readPrompt($ssh, "~^{$stem}[>#]\\h*\\z~m");
         if ($profile === 'edgeswitch') {
             preg_match('~^(\([^()\r\n]+\))\h*[>#]\h*\z~m', $screen, $matches);
@@ -40,9 +45,11 @@ final class SwitchCliCollector {
         }
         $prompt = "~^$stem#\\h*\\z~m";
         if (str_ends_with(rtrim($screen), '>')) {
+            $debug?->step('enter privileged CLI');
             $ssh->write("enable\n");
             $screen = SshCapture::readPrompt($ssh, "~^(?:$stem#|(?i:password:))\\h*\\z~m");
             if (preg_match('/password:\h*\z/i', $screen)) {
+                $debug?->step('enable password requested');
                 if ($enable === null || $enable === '') {
                     throw new BackupFailure('This device needs an enable password.');
                 }
@@ -58,11 +65,14 @@ final class SwitchCliCollector {
             default => ['terminal length 0', 'show running-config'],
         };
 
+        $debug?->step('disable CLI pagination');
         $ssh->write($pagination . "\n");
         if (preg_match(SshCapture::CLI_ERRORS, SshCapture::readPrompt($ssh, $prompt))) {
             throw new BackupFailure('Device rejected the pagination command.');
         }
+        $debug?->step('read running configuration');
         $text = SshCapture::shellOutput($ssh, $command, $prompt);
+        $debug?->step('validate running configuration');
 
         return self::validateConfig($profile, $hostname, $text) . "\n";
     }
@@ -84,7 +94,7 @@ final class SwitchCliCollector {
         }
 
         $hasInterfaces = preg_match('/^\h*interface\h+/m', $text);
-        $hasHostname = preg_match('/^hostname\h+' . preg_quote($hostname, '/') . '\h*$/m', $text);
+        $hasHostname = preg_match('/^hostname\h+(?i:' . preg_quote($hostname, '/') . ')\h*$/m', $text);
         $complete = match ($profile) {
             'timos' => str_contains($text, '# TiMOS') && str_contains($text, '# Finished'),
             'ios' => $hasInterfaces && $hasHostname && preg_match('/^end\h*\z/m', $text),

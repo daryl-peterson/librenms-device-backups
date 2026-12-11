@@ -4,12 +4,14 @@ namespace DRP\DeviceBackups\Console;
 
 use App\Models\Device;
 use DRP\DeviceBackups\Backup\Archives;
+use DRP\DeviceBackups\Backup\BackupDebugLog;
 use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\Collector;
 use DRP\DeviceBackups\Backup\DeviceSshStatus;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\SshConnection;
+use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\PluginDb;
@@ -177,7 +179,9 @@ final class RunBackups extends Command {
 
     private function collect(BackupStore $store, Builder $targets, string $work, #[\SensitiveParameter] string $password, int $reserve, ?string $recipient, ?int $request): int {
         $run = $request ?? $store->start();
-        $archiveLimit = (int) (PluginData::getSettings()['backups_per_device'] ?? 0);
+        $settings = PluginData::getSettings();
+        $archiveLimit = (int) ($settings['backups_per_device'] ?? 0);
+        $debugEnabled = (bool) ($settings[BackupDebugLog::SETTINGS_KEY] ?? false);
         $failures = [];
         $success = 0;
         $unchanged = 0;
@@ -185,11 +189,13 @@ final class RunBackups extends Command {
 
         foreach ($targets->lazyById(100, 'device_id') as $device) {
             $archive = "$work/device-{$device->getKey()}.zip";
+            $debug = $debugEnabled ? new BackupDebugLog($run, (int) $device->getKey()) : null;
             try {
-                $result = $this->backupDevice($device, $work, $password, $reserve, $archive);
+                $result = $this->backupDevice($device, $work, $password, $reserve, $archive, $debug);
                 $result['run_id'] = $run;
                 try {
                     if ($result['status'] === 'success') {
+                        $debug?->step('store backup');
                         $attempt = $store->recordCapture($result, $archive, $archiveLimit);
                         $id = $attempt['id'];
                         $result['status'] = $attempt['status'];
@@ -197,6 +203,7 @@ final class RunBackups extends Command {
                         $id = $store->record($result);
                     }
                 } catch (Throwable) {
+                    $debug?->step('store backup result failed');
                     $result['status'] = 'failed';
                     $result['error'] = 'Could not store the backup in the database.';
                     unset($result['sha256'], $result['archive_bytes'], $result['content_sha256']);
@@ -211,6 +218,7 @@ final class RunBackups extends Command {
                     unlink($archive);
                 }
             }
+            $debug?->write($result['profile'] ?? null, $result['status']);
 
             $name = preg_replace('/[\r\n]+/', ' ', $result['hostname']);
             $detail = match ($result['status']) {
@@ -267,23 +275,27 @@ final class RunBackups extends Command {
         return $settings;
     }
 
-    private function backupDevice(Device $device, string $run, #[\SensitiveParameter] string $password, int $reserve, string $archive): array {
+    private function backupDevice(Device $device, string $run, #[\SensitiveParameter] string $password, int $reserve, string $archive, ?BackupDebugLog $debug): array {
         $id = $device->getKey();
         $result = ['device_id' => $id, 'hostname' => $device->hostname, 'status' => 'failed'];
         $staged = [];
 
         try {
+            $debug?->step('check storage');
             Archives::checkSpace($run, $reserve);
+            $debug?->step('load device enrollment');
             $settings = $this->deviceSettings($device);
             $result['profile'] = $settings['profile'];
             $captures = Target::captures($settings);
+            $debug?->step('connect and authenticate over SSH');
             $ssh = DeviceSshStatus::connect($device, $settings);
             $hostname = Target::promptName($device, $settings);
             foreach ($captures as $member => $capture) {
                 Archives::checkSpace($run, $reserve);
                 $staged[$member] = "$run/.$id-$member";
                 try {
-                    Collector::capture($ssh, $hostname, $capture, $staged[$member]);
+                    $debug?->step('capture configuration');
+                    Collector::capture($ssh, $hostname, $capture, $staged[$member], $debug);
                 } catch (BackupFailure $e) {
                     if (count($captures) === 1) {
                         throw $e;
@@ -293,6 +305,7 @@ final class RunBackups extends Command {
             }
             unset($ssh);
 
+            $debug?->step('create and verify encrypted archive');
             Archives::checkSpace($run, $reserve);
             $fingerprint = Archives::captureFingerprint($staged);
             $checksum = Archives::zipFiles($archive, $staged, $password);
@@ -304,6 +317,9 @@ final class RunBackups extends Command {
             return array_replace($result, [
                 'status' => 'success', 'archive_bytes' => $bytes, 'sha256' => $checksum, 'content_sha256' => $fingerprint,
             ]);
+        } catch (SshFailure $e) {
+            $debug?->step($e->status);
+            $result['error'] = $e->getMessage();
         } catch (BackupFailure $e) {
             $result['error'] = $e->getMessage();
         } catch (SshException) {
