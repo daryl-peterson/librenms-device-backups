@@ -15,6 +15,9 @@
             ['Schedule', route('device-backups.backups.schedule'), ['device-backups.backups.schedule']],
         ]);
     }
+    if ($admin && \Illuminate\Support\Facades\Route::has('device-backups.backups.weekly-report') && $plugin->isDbReady) {
+        $links[] = ['Weekly Report', route('device-backups.backups.weekly-report'), ['device-backups.backups.weekly-report']];
+    }
     if ($admin) {
         $links[] = ['Settings', route('device-backups.settings'), ['device-backups.settings']];
     }

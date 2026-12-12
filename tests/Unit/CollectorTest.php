@@ -210,7 +210,26 @@ final class CollectorTest extends TemporaryFilesTestCase {
     public static function configurationFiles(): array {
         return [
             'EdgeRouter' => ['edgeos', 'cat /config/config.boot', "system {\n    host-name fixture\n}\n"],
+            'pfSense' => ['pfsense', 'cat /conf/config.xml', "<?xml version=\"1.0\"?>\n<pfsense>\n<system><hostname>fixture</hostname></system>\n</pfsense>\n"],
             'airOS' => ['airos', 'cat /tmp/system.cfg', "system.hostname=radio\nnetconf.1.devname=eth0\n"],
+        ];
+    }
+
+    #[DataProvider('invalidPfSenseConfigurations')]
+    public function testRejectsUnexpectedPfSenseXml(string $configuration): void {
+        $ssh = $this->exec('cat /conf/config.xml', $configuration);
+        $this->expectException(BackupFailure::class);
+        $this->expectExceptionMessage('complete pfSense configuration XML');
+
+        Collector::capture($ssh, '', ['profile' => 'pfsense'], $this->path('config.xml'));
+    }
+
+    public static function invalidPfSenseConfigurations(): array {
+        return [
+            'truncated' => ['<pfsense><system/>'],
+            'wrong root' => ['<html><body>Login required</body></html>'],
+            'empty root' => ['<pfsense/>'],
+            'doctype' => ['<!DOCTYPE pfsense SYSTEM "about:invalid"><pfsense><system/></pfsense>'],
         ];
     }
 

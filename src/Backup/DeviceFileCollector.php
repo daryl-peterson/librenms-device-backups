@@ -2,6 +2,7 @@
 
 namespace DRP\DeviceBackups\Backup;
 
+use DOMDocument;
 use phpseclib4\Net\SSH2;
 
 final class DeviceFileCollector {
@@ -31,7 +32,14 @@ final class DeviceFileCollector {
             $text = file_get_contents($path);
         }
 
-        if (!is_string($text) || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $text) || preg_match(SshCapture::CLI_ERRORS, $text)) {
+        if (!is_string($text)) {
+            throw new BackupFailure('The device did not return a readable configuration file.');
+        }
+        if ($profile === 'pfsense') {
+            self::validatePfSense($text);
+            return;
+        }
+        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $text) || preg_match(SshCapture::CLI_ERRORS, $text)) {
             throw new BackupFailure('The device did not return a readable configuration file.');
         }
 
@@ -40,6 +48,23 @@ final class DeviceFileCollector {
             : preg_match_all('/^(?:system|netconf|wireless|radio|bridge|users|aaa|httpd|ssh)\.[\w.-]+=.*$/m', $text) >= 2;
         if (!$valid) {
             throw new BackupFailure('The device configuration file was empty or did not have the expected format.');
+        }
+    }
+
+    private static function validatePfSense(#[\SensitiveParameter] string $text): void {
+        if (!class_exists(DOMDocument::class)) {
+            throw new BackupFailure('The PHP DOM extension is required to verify pfSense configuration backups.');
+        }
+        $xml = new DOMDocument();
+        $flags = LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING;
+        if (defined('LIBXML_NO_XXE')) {
+            $flags |= LIBXML_NO_XXE;
+        }
+        if (trim($text) === '' || !$xml->loadXML($text, $flags)
+            || $xml->doctype !== null || $xml->documentElement?->tagName !== 'pfsense'
+            || $xml->documentElement->getElementsByTagName('system')->length === 0
+        ) {
+            throw new BackupFailure('The device did not return a complete pfSense configuration XML file.');
         }
     }
 }

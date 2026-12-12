@@ -72,6 +72,7 @@ class PluginProvider extends ServiceProvider {
         if ($this->app['router']->has([
             PLUGIN_NAME . '.backups.status',
             PLUGIN_NAME . '.backups.upload',
+            PLUGIN_NAME . '.backups.weekly-report',
             PLUGIN_NAME . '.debug-settings',
             PLUGIN_NAME . '.debug-download',
         ])) {

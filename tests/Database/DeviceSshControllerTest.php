@@ -161,6 +161,29 @@ final class DeviceSshControllerTest extends PluginTestCase {
         self::assertStringContainsString('The SSH host must be a hostname or IP address.', $response->getContent());
     }
 
+    public function testHostKeyFailuresAreLoggedOnlyWhenDebugIsEnabled(): void {
+        $device = $this->device(['hostname' => 'invalid/hostname']);
+        $data = ['port' => '2222', 'ssh_password' => 'fixture-password', 'ssh_user' => 'fixture-user'];
+        (new DeviceSshController())->fingerprint($this->request('/', 'POST', $data), $device);
+        self::assertSame('', \DRP\DeviceBackups\Backup\BackupDebugLog::read());
+
+        self::assertTrue((new \DRP\DeviceBackups\PluginSettings())->saveDebugLogging(true));
+        $controller = new DeviceSshController();
+        $controller->fingerprint($this->request('/', 'POST', $data), $device);
+        $controller->fingerprint($this->request('/', 'POST', $data + ['diagnose' => '1']), $device);
+        $log = \DRP\DeviceBackups\Backup\BackupDebugLog::read();
+        $entries = array_map(static fn (string $line): array => json_decode($line, true, flags: JSON_THROW_ON_ERROR), explode("\n", trim($log)));
+        self::assertSame(['ssh_host_key_read', 'ssh_host_key_retry'], array_column($entries, 'operation'));
+        foreach ($entries as $entry) {
+            self::assertSame($device->getKey(), $entry['device_id']);
+            self::assertSame(2222, $entry['port']);
+            self::assertSame('failed', $entry['status']);
+            self::assertSame('The SSH host must be a hostname or IP address.', $entry['steps'][1]['reason']);
+        }
+        self::assertStringNotContainsString('fixture-password', $log);
+        self::assertStringNotContainsString('fixture-user', $log);
+    }
+
     public function testDatabaseErrorLeavesExistingEnrollmentUnchanged(): void {
         $device = $this->device();
         $controller = new DeviceSshController();

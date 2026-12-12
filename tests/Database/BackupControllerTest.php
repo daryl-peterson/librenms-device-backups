@@ -3,6 +3,7 @@
 namespace DRP\DeviceBackups\Tests\Database;
 
 use DRP\DeviceBackups\Backup\BackupStore;
+use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
@@ -29,6 +30,49 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertSame(1, $data['runs']->items()[0]->failed);
         self::assertSame(1, $data['runs']->items()[0]->succeeded);
         self::assertSame(['one.example.test'], $data['results']->getCollection()->pluck('hostname')->all());
+    }
+
+    public function testWeeklyReportUsesSnapshotsAndShowsTheActualChangedLines(): void {
+        $this->enableLayoutRendering();
+        $device = $this->device(['hostname' => 'core-nokia.example.test', 'os' => 'timos']);
+        $other = $this->device(['hostname' => 'unchanged.example.test', 'os' => 'timos']);
+        $store = new BackupStore();
+        $save = function (int $id, string $time, string $text) use ($store): array {
+            $run = $store->start();
+            DB::table('device_backup_runs')->where('id', $run)->update(['started_at' => $time]);
+            $file = $this->path("$run.txt");
+            $archive = $this->path("$run.zip");
+            file_put_contents($file, $text);
+            $checksum = Archives::zip($archive, $file, 'running-config.txt', 'test archive password');
+            return $store->recordCapture([
+                'run_id' => $run, 'device_id' => $id, 'hostname' => 'fixture.example.test',
+                'profile' => 'timos', 'status' => 'success', 'sha256' => $checksum,
+                'archive_bytes' => filesize($archive), 'content_sha256' => hash('sha256', $text),
+            ], $archive, 0) + ['run' => $run];
+        };
+        $save($device->getKey(), '2026-12-02 12:00:00', "older configuration\n");
+        $before = $save($device->getKey(), '2026-12-03 12:00:00', "header\nold line\n");
+        $save($device->getKey(), '2026-12-08 12:00:00', "header\nnew line\nadded line\n");
+        $save($other->getKey(), '2026-12-02 12:00:00', "same config\n");
+        $save($other->getKey(), '2026-12-08 12:00:00', "same config\n");
+        $last = $save($device->getKey(), '2026-12-10 12:00:00', "header\nnew line\nadded line\n");
+        $save($device->getKey(), '2026-12-12 12:00:00', "later configuration\n");
+
+        $controller = new BackupController();
+        $response = $controller->weeklyReport($this->request('/?run=' . $last['run'] . '&device=' . $device->getKey()));
+        $data = $response->original->getData();
+        self::assertSame(['changed' => 1, 'unchanged' => 1], $data['counts']);
+        self::assertSame($before['id'], $data['selected']['previous']->id);
+        self::assertSame($last['id'], $data['selected']['latest']->id);
+        self::assertSame('unchanged', $last['status']);
+        self::assertSame([
+            'old' => ['number' => 2, 'text' => 'old line'],
+            'new' => ['number' => 2, 'text' => 'new line'],
+            'changed' => true,
+        ], $data['comparison']['hunks'][0][1]);
+        self::assertNull($data['comparison']['hunks'][0][2]['old']);
+        self::assertSame('added line', $data['comparison']['hunks'][0][2]['new']['text']);
+        self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
     }
 
     public function testDevicesAndHistoryIncludePendingRequestsForTheMatchingDevice(): void {

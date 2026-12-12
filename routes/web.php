@@ -52,6 +52,7 @@ Route::middleware(['web', 'auth', 'can:plugin.admin'])->group(function () use ($
 Route::middleware(['web', 'auth'])->prefix("plugin/$plugin/backups")->name("$plugin.backups.")->group(function (): void {
     Route::get('/', [BackupController::class, 'status'])->name('status');
     Route::get('/devices', [BackupController::class, 'devices'])->name('devices');
+    Route::get('/weekly-report', [BackupController::class, 'weeklyReport'])->name('weekly-report');
     Route::get('/schedule', [BackupScheduleController::class, 'edit'])->name('schedule');
     Route::post('/schedule', [BackupScheduleController::class, 'update'])->name('schedule.update');
     Route::get('/ssh', [DeviceSshController::class, 'index'])->name('ssh.index');

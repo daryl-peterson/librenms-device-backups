@@ -58,6 +58,62 @@ final class BackupComparison {
         }
     }
 
+    /** Align removed and added lines within each contiguous change in a unified diff. */
+    public static function sideBySide(string $diff): array {
+        $hunks = [];
+        $old = $new = [];
+        $previous = $latest = 0;
+        $rows = [];
+        $lines = explode("\n", $diff, 3002);
+        $truncated = count($lines) === 3002;
+        array_pop($lines);
+
+        $flush = static function () use (&$rows, &$old, &$new): void {
+            for ($i = 0; $i < max(count($old), count($new)); $i++) {
+                $rows[] = ['old' => $old[$i] ?? null, 'new' => $new[$i] ?? null, 'changed' => true];
+            }
+            $old = $new = [];
+        };
+
+        foreach ($lines as $line) {
+            if (preg_match('/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/', $line, $match)) {
+                $flush();
+                if ($rows !== []) {
+                    $hunks[] = $rows;
+                    $rows = [];
+                }
+                $previous = (int) $match[1];
+                $latest = (int) $match[2];
+                continue;
+            }
+            if ($previous === 0 && $latest === 0) {
+                continue;
+            }
+            $text = substr($line, 1);
+            switch ($line[0] ?? '') {
+                case '-':
+                    $old[] = ['number' => $previous++, 'text' => $text];
+                    break;
+                case '+':
+                    $new[] = ['number' => $latest++, 'text' => $text];
+                    break;
+                case ' ':
+                    $flush();
+                    $rows[] = [
+                        'old' => ['number' => $previous++, 'text' => $text],
+                        'new' => ['number' => $latest++, 'text' => $text],
+                        'changed' => false,
+                    ];
+                    break;
+            }
+        }
+        $flush();
+        if ($rows !== []) {
+            $hunks[] = $rows;
+        }
+        return ['hunks' => $hunks, 'truncated' => $truncated];
+    }
+
     /** @return resource */
     private static function openConfig(
         BackupStore $store,

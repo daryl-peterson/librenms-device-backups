@@ -6,10 +6,12 @@ use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\PluginDb;
 use Illuminate\Auth\Access\Gate;
+use Illuminate\Auth\AuthManager;
 use Illuminate\Auth\RequestGuard;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Contracts\Auth\Access\Gate as GateContract;
+use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Database\ConnectionResolverInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
@@ -22,6 +24,7 @@ use Illuminate\Pagination\PaginationState;
 use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Session\Store;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\ValidationServiceProvider;
@@ -143,6 +146,22 @@ abstract class PluginTestCase extends DatabaseTestCase {
         app()->instance('request', $request);
 
         return $request;
+    }
+
+    protected function enableLayoutRendering(): void {
+        $app = app();
+        $app->instance('session', $this->session);
+        config(['auth.defaults.guard' => 'fixture', 'auth.guards.fixture.driver' => 'fixture']);
+        $auth = new AuthManager($app);
+        $auth->extend('fixture', fn () => $app['auth']);
+        $app->instance(AuthFactory::class, $auth);
+        $layoutDirectory = $this->path('storage/layouts');
+        mkdir($layoutDirectory);
+        file_put_contents($layoutDirectory . '/librenmsv1.blade.php', "@yield('content')");
+        $app['view']->addLocation(dirname($layoutDirectory));
+        $app['view']->share('errors', new ViewErrorBag());
+        $app['router']->get('plugin/{plugin}', fn () => '')->name('plugin.page');
+        $app['router']->getRoutes()->refreshNameLookups();
     }
 
     protected function device(array $attributes = []): DeviceFixture {

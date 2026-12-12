@@ -79,6 +79,20 @@ final class SshConnectionTest extends TestCase {
         }
     }
 
+    public function testHostKeyHandshakeFailureCarriesADebugReasonBeforePasswordLogin(): void {
+        $ssh = $this->createMock(SSH2::class);
+        $ssh->expects(self::once())->method('getServerPublicHostKey')
+            ->willThrowException(new NoSupportedAlgorithmsException('No compatible key exchange algorithms found'));
+        $ssh->expects(self::never())->method('login');
+        try {
+            SshConnection::login($ssh, self::fingerprint(), 'operator', 'fixture-password');
+            self::fail('A failed host key handshake must stop the login.');
+        } catch (SshFailure $error) {
+            self::assertSame('connection_failed', $error->status);
+            self::assertStringContainsString('could not agree on a key exchange algorithm', $error->debugReason);
+        }
+    }
+
     public function testRejectedPasswordReportsAuthenticationFailure(): void {
         $ssh = $this->createStub(SSH2::class);
         $ssh->method('getServerPublicHostKey')->willReturn(self::publicKey());

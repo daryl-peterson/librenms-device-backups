@@ -14,7 +14,11 @@ namespace DRP\DeviceBackups\Backup;
  * @since       0.0.1
  */
 final class SshFailure extends BackupFailure {
-    public function __construct(public readonly string $status, string $message) {
+    public function __construct(
+        public readonly string $status,
+        string $message,
+        public readonly ?string $debugReason = null,
+    ) {
         parent::__construct($message);
     }
 }

@@ -40,6 +40,7 @@
                                         'server' => 'Linux server (choose paths)',
                                         'routeros' => 'MikroTik RouterOS',
                                         'netonix' => 'Netonix WISP Switch',
+                                        'pfsense' => 'pfSense',
                                         default => $option,
                                     } }}</option>
                             @endforeach

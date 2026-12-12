@@ -8,6 +8,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use DateTimeInterface;
 
 /**
  * LibreNMS Device Backups Store Utility.
@@ -298,6 +299,45 @@ final class BackupStore {
     public function recentDownloads(int $device): Collection {
         return $this->excludeProgramming($this->downloadable(), 'results.profile')->where('results.device_id', $device)
             ->orderByDesc('results.id')->limit(2)->get();
+    }
+
+    /** Compare each device's last observed configuration in the window with its preceding snapshot. */
+    public function weeklySnapshots(DateTimeInterface $start, DateTimeInterface $end): Collection {
+        $successful = $this->excludeProgramming($this->resultDetails(), 'results.profile')
+            ->whereIn('results.status', ['success', 'unchanged']);
+        $period = (clone $successful)->where('runs.started_at', '>', $start)->where('runs.started_at', '<=', $end);
+        $latest = $this->weeklyRanked($period, 'desc');
+        $devices = (clone $period)->select('results.device_id')->distinct();
+        $previous = $this->weeklyRanked((clone $successful)->where('runs.started_at', '<=', $start)
+            ->whereIn('results.device_id', $devices), 'desc');
+        $first = $this->weeklyRanked($period, 'asc');
+
+        return $latest->map(static function (object $snapshot, int $device) use ($previous, $first): array {
+            $baseline = $previous->get($device) ?? $first->get($device);
+
+            return ['latest' => $snapshot, 'previous' => $baseline->id === $snapshot->id ? null : $baseline];
+        });
+    }
+
+    private function weeklyRanked(Builder $query, string $direction): Collection {
+        $query = (clone $query)->selectRaw(
+            "row_number() over (partition by results.device_id order by runs.started_at $direction, results.id $direction) as snapshot_rank"
+        );
+
+        return $this->db->query()->fromSub($query, 'snapshots')->where('snapshot_rank', 1)->get()->keyBy('device_id');
+    }
+
+    /** A newer retained copy can supply the same archived bytes of a deduplicated snapshot. */
+    public function weeklyArchive(object $snapshot): ?object {
+        $archive = $this->findDownload($snapshot->device_id, $snapshot->id);
+        if ($archive !== null || $snapshot->content_sha256 === null) {
+            return $archive;
+        }
+
+        return $this->downloadable()->where('results.device_id', $snapshot->device_id)
+            ->where('results.profile', $snapshot->profile)
+            ->where('results.content_sha256', $snapshot->content_sha256)
+            ->orderByDesc('results.id')->first();
     }
 
     public function latestWeb600Programming(int $device): ?object {

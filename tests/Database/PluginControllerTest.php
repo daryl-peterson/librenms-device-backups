@@ -11,13 +11,10 @@ use DRP\DeviceBackups\Tests\Support\MailFixture;
 use DRP\DeviceBackups\Tests\Support\PluginTestCase;
 use Illuminate\Database\Migrations\MigrationRepositoryInterface;
 use Illuminate\Database\Migrations\Migrator;
-use Illuminate\Auth\AuthManager;
-use Illuminate\Contracts\Auth\Factory as AuthFactory;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\ViewErrorBag;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -49,19 +46,8 @@ final class PluginControllerTest extends PluginTestCase {
 
     public function testSettingsRenderWithAndWithoutNewDebugRoutes(): void {
         $this->saveDatabaseSettings();
+        $this->enableLayoutRendering();
         $app = app();
-        $app->instance('session', $this->session);
-        config(['auth.defaults.guard' => 'fixture', 'auth.guards.fixture.driver' => 'fixture']);
-        $auth = new AuthManager($app);
-        $auth->extend('fixture', fn () => $app['auth']);
-        $app->instance(AuthFactory::class, $auth);
-        $layoutDirectory = $this->path('storage/layouts');
-        mkdir($layoutDirectory);
-        file_put_contents($layoutDirectory . '/librenmsv1.blade.php', "@yield('content')");
-        $app['view']->addLocation(dirname($layoutDirectory));
-        $app['view']->share('errors', new ViewErrorBag());
-        $app['router']->get('plugin/{plugin}', fn () => '')->name('plugin.page');
-        $app['router']->getRoutes()->refreshNameLookups();
 
         $controller = new PluginController();
         self::assertStringContainsString('Download Debug Log', $controller->settings()->render());

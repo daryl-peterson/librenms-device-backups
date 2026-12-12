@@ -3,6 +3,7 @@
 namespace DRP\DeviceBackups\Controllers;
 
 use App\Models\Device;
+use Carbon\CarbonImmutable;
 
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -18,10 +19,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupComparison;
 use DRP\DeviceBackups\Backup\BackupFailure;
+use DRP\DeviceBackups\Backup\BackupSchedule;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
+use DRP\DeviceBackups\Backup\WeeklyBackupReport;
 use DRP\DeviceBackups\Helper;
 use DRP\DeviceBackups\Middleware\RequireBackupDatabase;
 use DRP\DeviceBackups\PluginData;
@@ -331,6 +334,87 @@ final class BackupController extends Controller {
             'diff' => $diff,
             'error' => $error,
         ], $error === null ? 200 : 422, ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function weeklyReport(Request $request): Response {
+        $store = $this->store();
+        $timezone = BackupSchedule::fromSettings(PluginData::getSettings())->timezone;
+        $now = CarbonImmutable::now($timezone);
+        $end = $now;
+        $runId = $request->query('run');
+        $date = $request->query('ending');
+        $device = $request->query('device');
+
+        try {
+            if ($runId !== null) {
+                $runId = filter_var($runId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                abort_unless($runId && ($run = $store->findRun($runId)), 404);
+                $end = CarbonImmutable::parse($run->started_at, 'UTC')->setTimezone($timezone);
+            } elseif ($date !== null) {
+                abort_unless(is_string($date) && preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $date, $parts)
+                    && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]) && $date <= $now->format('Y-m-d'), 422,
+                    'Choose a valid report date up to today.');
+                $end = min($now, CarbonImmutable::parse($date, $timezone)->endOfDay());
+            }
+
+            $selected = null;
+            if ($device !== null) {
+                $device = filter_var($device, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                abort_unless($device && $this->visibleDevice($device), 404);
+            }
+            $start = WeeklyBackupReport::start($end);
+            $snapshots = $store->weeklySnapshots($start, $end->utc());
+            $counts = $rows = [];
+            foreach (Device::query()->whereIntegerInRaw('device_id', $snapshots->keys()->all())->orderBy('hostname')->cursor() as $model) {
+                if (Gate::denies('view', $model)) {
+                    continue;
+                }
+                $id = (int) $model->getKey();
+                $row = $snapshots->get($id);
+                $row['status'] = WeeklyBackupReport::status($row['previous'], $row['latest']);
+                $row['hostname'] = $model->hostname;
+                $counts[$row['status']] = ($counts[$row['status']] ?? 0) + 1;
+                if ($row['status'] !== 'unchanged') {
+                    $rows[$id] = $row;
+                }
+                if ($device === $id) {
+                    $selected = $row;
+                }
+            }
+            abort_if($device !== null && $selected === null, 404, 'No backup captures for this device in the selected week.');
+
+            $error = $comparison = null;
+            if ($selected !== null && in_array($selected['status'], ['review', 'changed'], true)) {
+                $before = $store->weeklyArchive($selected['previous']);
+                $after = $store->weeklyArchive($selected['latest']);
+                $password = config('device-backups.archive_password');
+                try {
+                    if ($before === null || $after === null) {
+                        throw new BackupFailure('At least one configuration archive is no longer retained. Backup dates are still available.');
+                    }
+                    if (!is_string($password) || $password === '') {
+                        throw new BackupFailure('The backup archive password is unavailable.');
+                    }
+                    $comparison = BackupComparison::sideBySide(BackupComparison::compare($store, $before, $after, $password));
+                } catch (BackupFailure $e) {
+                    $error = $e->getMessage();
+                }
+            }
+        } catch (QueryException) {
+            abort(503, 'The backup database is unavailable.');
+        }
+
+        return response()->view('device-backups::weekly-report', [
+            'plugin' => $this->plugin,
+            'start' => $start->setTimezone($timezone),
+            'end' => $end,
+            'query' => $runId ? ['run' => $runId] : ['ending' => $end->format('Y-m-d')],
+            'counts' => $counts,
+            'rows' => $rows,
+            'selected' => $selected,
+            'comparison' => $comparison,
+            'error' => $error,
+        ], 200, ['Cache-Control' => 'private, no-store']);
     }
 
     /**

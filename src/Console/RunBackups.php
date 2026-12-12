@@ -3,9 +3,11 @@
 namespace DRP\DeviceBackups\Console;
 
 use App\Models\Device;
+use Carbon\CarbonImmutable;
 use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupDebugLog;
 use DRP\DeviceBackups\Backup\BackupFailure;
+use DRP\DeviceBackups\Backup\BackupSchedule;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\Collector;
 use DRP\DeviceBackups\Backup\DeviceSshStatus;
@@ -14,12 +16,14 @@ use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
+use DRP\DeviceBackups\Backup\WeeklyBackupReport;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\PluginDb;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use phpseclib4\Exception\BaseException as SshException;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Route;
 use LibreNMS\Util\Mail;
 use Throwable;
 
@@ -249,6 +253,21 @@ final class RunBackups extends Command {
                 $body .= "\n\nFailed devices\n" . implode("\n", $failures);
             }
             try {
+                $end = CarbonImmutable::parse($store->findRun($run)->started_at, 'UTC')
+                    ->setTimezone(BackupSchedule::fromSettings($settings)->timezone);
+                $counts = $store->weeklySnapshots(WeeklyBackupReport::start($end), $end->utc())
+                    ->countBy(static fn (array $row): string => WeeklyBackupReport::status($row['previous'], $row['latest']));
+                $body .= "\n\nWeekly configuration comparison";
+                foreach (WeeklyBackupReport::LABELS as $key => $label) {
+                    $body .= "\n$label: " . $counts->get($key, 0);
+                }
+                if (Route::has('device-backups.backups.weekly-report')) {
+                    $body .= "\n" . route('device-backups.backups.weekly-report', ['run' => $run]);
+                }
+            } catch (Throwable) {
+                $body .= "\n\nWeekly configuration comparison could not be summarized.";
+            }
+            try {
                 $emailStatus = Mail::send($recipient, $subject, $body, false, false, false) ? 'sent' : 'failed';
             } catch (Throwable) {
                 $emailStatus = 'failed';
@@ -315,7 +334,7 @@ final class RunBackups extends Command {
                 'status' => 'success', 'archive_bytes' => $bytes, 'sha256' => $checksum, 'content_sha256' => $fingerprint,
             ]);
         } catch (SshFailure $e) {
-            $debug?->step($e->status);
+            $debug?->step($e->status, $e->debugReason);
             $result['error'] = $e->getMessage();
         } catch (BackupFailure $e) {
             $result['error'] = $e->getMessage();

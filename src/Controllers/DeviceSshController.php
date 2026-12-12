@@ -19,6 +19,7 @@ use phpseclib4\Exception\BaseException as SshException;
 use phpseclib4\Net\SSH2;
 
 use DRP\DeviceBackups\Backup\BackupFailure;
+use DRP\DeviceBackups\Backup\BackupDebugLog;
 use DRP\DeviceBackups\Backup\DeviceSshStatus;
 use DRP\DeviceBackups\Backup\ServerPaths;
 use DRP\DeviceBackups\Backup\SshConnection;
@@ -282,14 +283,25 @@ final class DeviceSshController extends Controller {
         }
         $port = (int) $validator->validated()['port'];
         $diagnose = $request->boolean('diagnose');
+        $debug = ($this->plugin->settings[BackupDebugLog::SETTINGS_KEY] ?? false)
+            ? new BackupDebugLog(null, (int) $device->getKey(), $diagnose ? 'ssh_host_key_retry' : 'ssh_host_key_read', $port)
+            : null;
 
         try {
+            $debug?->step('connect and negotiate SSH host key');
             $ssh = new SSH2(SshConnection::host($device->hostname), $port, $diagnose ? 15 : 5);
+            $fingerprint = SshConnection::fingerprint($ssh);
+            $debug?->step('host key received');
+            $debug?->write(null, 'success');
 
-            return response()->json(['fingerprint' => SshConnection::fingerprint($ssh)]);
+            return response()->json(['fingerprint' => $fingerprint]);
         } catch (BackupFailure | SshException $error) {
+            $reason = SshConnection::hostKeyFailureMessage($error);
+            $debug?->step('host key unavailable', $reason);
+            $debug?->write(null, 'failed');
+
             return response()->json(['message' => $diagnose
-                ? SshConnection::hostKeyFailureMessage($error)
+                ? $reason
                 : 'Could not read the host key. Check the device address and SSH port.',
             ], 422);
         }

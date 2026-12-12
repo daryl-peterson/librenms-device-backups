@@ -62,8 +62,14 @@ final class SshConnection {
         if ($error instanceof BackupFailure) {
             return $error->getMessage();
         }
+        $message = $error->getMessage();
         return match (true) {
+            $error instanceof NoSupportedAlgorithmsException && str_contains($message, 'key exchange') => 'The SSH client and device could not agree on a key exchange algorithm.',
+            $error instanceof NoSupportedAlgorithmsException && str_contains($message, 'host key') => 'The SSH client and device could not agree on a host key algorithm.',
             $error instanceof NoSupportedAlgorithmsException => 'The SSH client and device could not agree on SSH algorithms.',
+            $error instanceof ServiceUnavailableException && str_contains($message, 'Connection refused') => 'The device refused the TCP connection on the configured SSH port.',
+            $error instanceof ServiceUnavailableException && str_contains($message, 'getaddrinfo') => 'The LibreNMS server could not resolve the device hostname.',
+            $error instanceof ServiceUnavailableException && str_contains($message, 'timed out') => 'The TCP connection to the device SSH port timed out.',
             $error instanceof ServiceUnavailableException => 'Could not open a connection from the LibreNMS server. Check the device address, SSH port, and access rules.',
             $error instanceof TimeoutException => 'The SSH handshake timed out before the client received a verified host key.',
             $error instanceof ConnectionClosedException => 'The device closed the SSH connection before host key verification completed.',
@@ -83,7 +89,16 @@ final class SshConnection {
      * @since 0.0.1
      */
     public static function login(SSH2 $connection, string $fingerprint, string $user, #[\SensitiveParameter] string $password): void {
-        if (!self::validFingerprint($fingerprint) || !hash_equals($fingerprint, self::fingerprint($connection))) {
+        try {
+            $matches = self::validFingerprint($fingerprint) && hash_equals($fingerprint, self::fingerprint($connection));
+        } catch (BackupFailure | SshException $error) {
+            throw new SshFailure(
+                'connection_failed',
+                'Could not complete the SSH connection. Check the device address, port, and SSH access.',
+                self::hostKeyFailureMessage($error),
+            );
+        }
+        if (!$matches) {
             throw new SshFailure('host_key_mismatch', 'SSH host key did not match the configured fingerprint.');
         }
         if (!$connection->login($user, $password)) {

@@ -88,6 +88,7 @@ If the scheduler reports that `device-backups:process-requests` exited with code
 | Dell, Cisco IOS/IOS XE, NX-OS, ASA, Nokia TiMOS | `dell`, `ios`, `nxos`, `asa`, `timos`                       | Running configuration as `running-config.txt`                                        |
 | Ubiquiti EdgeSwitch                             | `edgeswitch`                                                | Running configuration as `running-config.txt`                                        |
 | Ubiquiti EdgeRouter                             | `edgeos`                                                    | Saved startup configuration from `/config/config.boot`                               |
+| pfSense | `pfsense` | Native XML configuration from `/conf/config.xml` as `config.xml` |
 | MikroTik routers and switches running RouterOS 6 or 7 | `routeros` | Text configuration export as `routeros.rsc` |
 | Netonix WISP Switch | `netonix` | Native switch backup as `netonix.NCFG` |
 | Sensaphone WEB600 | `sensaphone-web600` | Readable Modbus TCP configuration as `configuration.txt` |
@@ -98,11 +99,17 @@ If the scheduler reports that `device-backups:process-requests` exited with code
 
 Direct server profiles require an SSH account that can read the selected files. The helper profiles call the existing `/usr/local/sbin/netmonitor-dhcp-backup` or `/usr/local/sbin/netmonitor-kea-backup` with noninteractive sudo.
 
+For pfSense, select **pfSense** in the device's **Backup Settings** and use an SSH account that can read `/conf/config.xml`. The plugin uses its existing password-based SSH enrollment and verifies the XML before encrypting the archive. Extract `config.xml` from the ZIP to restore through **Diagnostics → Backup & Restore** on pfSense. If the firewall uses key-only SSH, download its XML from that page and store it using **Upload Backup** instead. [pfSense XML configuration](https://docs.netgate.com/pfsense/en/latest/config/xml-configuration-file.html) · [pfSense backup and restore](https://docs.netgate.com/pfsense/en/latest/backup/restore.html)
+
 Netonix backups require an SSH account that can enter the switch's `cmdline` shell and run `config_backup`. Extract `netonix.NCFG` from the encrypted ZIP and select it in the switch's **Utilities → Restore** page. The native file can contain credentials. Older plugin captures that contain only `config.json` remain available in backup history. [Netonix native backup format](https://forum.netonix.com/viewtopic.php?f=17&t=1319)
 
 For MikroTik devices, enable SSH and use an account with SSH and configuration read access. The RouterOS profile uses a text export with RouterOS sensitive fields hidden. Keep separate copies of credentials, certificates, and other data the text export omits. SwOS has its own web backup workflow. [RouterOS export and import](https://manual.mikrotik.com/docs/getting-started/configuration-management/) · [SwOS backup](https://help.mikrotik.com/docs/spaces/SWOS/pages/139526193/GPEN21%20series%20Manual)
 
 Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backups, airFiber 60, LTU, Telnet, and the deployment-specific SMx export are outside the current profiles. [EdgeRouter configuration files](https://help.uisp.com/hc/en-us/articles/22591188157079-EdgeRouter-Archiving-and-Managing-the-Configuration-Files) · [EdgeSwitch CLI reference](https://dl.ui.com/guides/edgemax/EdgeSwitch_CLI_Command_Reference_UG.pdf) · [airOS and airFiber collectors](https://github.com/ytti/oxidized/tree/master/lib/oxidized/model) · [UniFi backups](https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi)
+
+## Weekly configuration reports
+
+**Device Backups → Weekly Report** lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Keep enough backup versions to retain the archives needed for older comparisons.
 
 ## Download and restore
 

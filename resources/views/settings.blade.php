@@ -89,8 +89,8 @@
         <hr>
         <h2 class="h4">Backup Debug Logging</h2>
         @if (\Illuminate\Support\Facades\Route::has([$plugin->name . '.debug-settings', $plugin->name . '.debug-download']))
-            <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup, then download the log.</p>
-            <p>The log records backup stages and timing. It excludes passwords, SSH transcripts, and device configurations.</p>
+            <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup or reading an SSH host key, then download the log.</p>
+            <p>The log records backup stages, timing, and host key failure reasons. It excludes passwords, host keys, SSH transcripts, and device configurations.</p>
             <form method="POST" action="{{ route($plugin->name . '.debug-settings') }}">
                 @csrf
                 <button type="submit" name="enabled" value="{{ $debugEnabled ? '0' : '1' }}" class="btn btn-default">

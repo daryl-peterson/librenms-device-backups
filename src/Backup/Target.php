@@ -25,6 +25,7 @@ final class Target {
         'edgeos' => '/config/config.boot',
         'airos' => '/tmp/system.cfg',
         'airfiber' => '/tmp/system.cfg',
+        'pfsense' => '/conf/config.xml',
     ];
     public const CONFIG_EXPORTS = ['routeros' => 'routeros.rsc', 'netonix' => 'netonix.NCFG'];
     public const SERVERS = ['server', 'dhcp', 'dns', 'dhcp-dns', 'dhcp-dns-old', 'dns-old', 'kea', 'dhcp-helper', 'kea-helper'];
@@ -45,7 +46,7 @@ final class Target {
             Web600Collector::PROFILE => Web600Collector::PROFILE,
             'timos' => 'timos',
             'dnos', 'powerconnect' => 'dell',
-            'edgeos', 'airos', 'routeros', 'netonix' => $device->os,
+            'edgeos', 'airos', 'routeros', 'netonix', 'pfsense' => $device->os,
             'airos-af' => 'airfiber',
             'edgeswitch' => preg_match('/\b(?:UniFi|USW|US-\d)/i', $device->hardware . ' ' . $device->sysDescr)
                 ? null : 'edgeswitch',

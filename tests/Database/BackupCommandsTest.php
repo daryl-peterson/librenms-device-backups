@@ -194,6 +194,8 @@ final class BackupCommandsTest extends PluginTestCase {
         self::assertSame('reports@example.test', $report['recipient']);
         self::assertStringStartsWith('[ACTION REQUIRED]', $report['subject']);
         self::assertStringContainsString('FAILED edge.example.test', $report['body']);
+        self::assertStringContainsString('Weekly configuration comparison', $report['body']);
+        self::assertStringContainsString('weekly-report?run=', $report['body']);
         self::assertSame('sent', DB::table('device_backup_runs')->value('email_status'));
 
         MailFixture::$delivered = false;
