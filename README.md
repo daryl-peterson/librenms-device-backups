@@ -109,7 +109,7 @@ Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backup
 
 ## Weekly configuration reports
 
-**Device Backups → Weekly Report** lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Keep enough backup versions to retain the archives needed for older comparisons.
+**Device Backups → Weekly Report** lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Comparisons omit `ntp clock-period` commands, so diff line numbers refer to the filtered text. Keep enough backup versions to retain the archives needed for older comparisons.
 
 ## Download and restore
 

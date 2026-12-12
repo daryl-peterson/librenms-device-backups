@@ -256,7 +256,7 @@ final class RunBackups extends Command {
                 $end = CarbonImmutable::parse($store->findRun($run)->started_at, 'UTC')
                     ->setTimezone(BackupSchedule::fromSettings($settings)->timezone);
                 $counts = $store->weeklySnapshots(WeeklyBackupReport::start($end), $end->utc())
-                    ->countBy(static fn (array $row): string => WeeklyBackupReport::status($row['previous'], $row['latest']));
+                    ->countBy(static fn (array $row): string => WeeklyBackupReport::inspect($store, $row['previous'], $row['latest'], $password)['status']);
                 $body .= "\n\nWeekly configuration comparison";
                 foreach (WeeklyBackupReport::LABELS as $key => $label) {
                     $body .= "\n$label: " . $counts->get($key, 0);

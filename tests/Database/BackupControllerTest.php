@@ -51,28 +51,42 @@ final class BackupControllerTest extends PluginTestCase {
             ], $archive, 0) + ['run' => $run];
         };
         $save($device->getKey(), '2026-12-02 12:00:00', "older configuration\n");
-        $before = $save($device->getKey(), '2026-12-03 12:00:00', "header\nold line\n");
-        $save($device->getKey(), '2026-12-08 12:00:00', "header\nnew line\nadded line\n");
-        $save($other->getKey(), '2026-12-02 12:00:00', "same config\n");
+        $before = $save($device->getKey(), '2026-12-03 12:00:00', "header\n ntp clock-period 100\nntp server 192.0.2.1\n");
+        $updated = "header\n\tNTP clock-period 101\nntp server 192.0.2.2\nadded line\n";
+        $save($device->getKey(), '2026-12-08 12:00:00', $updated);
+        $save($other->getKey(), '2026-12-02 12:00:00', "same config\nntp clock-period 100\n");
         $save($other->getKey(), '2026-12-08 12:00:00', "same config\n");
-        $last = $save($device->getKey(), '2026-12-10 12:00:00', "header\nnew line\nadded line\n");
+        $last = $save($device->getKey(), '2026-12-10 12:00:00', $updated);
         $save($device->getKey(), '2026-12-12 12:00:00', "later configuration\n");
 
         $controller = new BackupController();
         $response = $controller->weeklyReport($this->request('/?run=' . $last['run'] . '&device=' . $device->getKey()));
         $data = $response->original->getData();
         self::assertSame(['changed' => 1, 'unchanged' => 1], $data['counts']);
+        self::assertArrayNotHasKey($other->getKey(), $data['rows']);
         self::assertSame($before['id'], $data['selected']['previous']->id);
         self::assertSame($last['id'], $data['selected']['latest']->id);
         self::assertSame('unchanged', $last['status']);
         self::assertSame([
-            'old' => ['number' => 2, 'text' => 'old line'],
-            'new' => ['number' => 2, 'text' => 'new line'],
+            'old' => ['number' => 2, 'text' => 'ntp server 192.0.2.1'],
+            'new' => ['number' => 2, 'text' => 'ntp server 192.0.2.2'],
             'changed' => true,
         ], $data['comparison']['hunks'][0][1]);
         self::assertNull($data['comparison']['hunks'][0][2]['old']);
         self::assertSame('added line', $data['comparison']['hunks'][0][2]['new']['text']);
         self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
+        self::assertStringNotContainsString('clock-period', $response->getContent());
+
+        $manual = $controller->compare($other->getKey());
+        self::assertSame('', $manual->original->getData()['diff']);
+
+        $archive = $this->path('unfiltered-export.zip');
+        $store->export($before['id'], $archive);
+        $zip = new ZipArchive();
+        self::assertTrue($zip->open($archive));
+        $zip->setPassword('test archive password');
+        self::assertStringContainsString('ntp clock-period 100', $zip->getFromName('running-config.txt'));
+        $zip->close();
     }
 
     public function testDevicesAndHistoryIncludePendingRequestsForTheMatchingDevice(): void {

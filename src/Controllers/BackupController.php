@@ -364,6 +364,7 @@ final class BackupController extends Controller {
             }
             $start = WeeklyBackupReport::start($end);
             $snapshots = $store->weeklySnapshots($start, $end->utc());
+            $password = config('device-backups.archive_password');
             $counts = $rows = [];
             foreach (Device::query()->whereIntegerInRaw('device_id', $snapshots->keys()->all())->orderBy('hostname')->cursor() as $model) {
                 if (Gate::denies('view', $model)) {
@@ -371,7 +372,7 @@ final class BackupController extends Controller {
                 }
                 $id = (int) $model->getKey();
                 $row = $snapshots->get($id);
-                $row['status'] = WeeklyBackupReport::status($row['previous'], $row['latest']);
+                $row += WeeklyBackupReport::inspect($store, $row['previous'], $row['latest'], $password, $device === $id);
                 $row['hostname'] = $model->hostname;
                 $counts[$row['status']] = ($counts[$row['status']] ?? 0) + 1;
                 if ($row['status'] !== 'unchanged') {
@@ -383,23 +384,6 @@ final class BackupController extends Controller {
             }
             abort_if($device !== null && $selected === null, 404, 'No backup captures for this device in the selected week.');
 
-            $error = $comparison = null;
-            if ($selected !== null && in_array($selected['status'], ['review', 'changed'], true)) {
-                $before = $store->weeklyArchive($selected['previous']);
-                $after = $store->weeklyArchive($selected['latest']);
-                $password = config('device-backups.archive_password');
-                try {
-                    if ($before === null || $after === null) {
-                        throw new BackupFailure('At least one configuration archive is no longer retained. Backup dates are still available.');
-                    }
-                    if (!is_string($password) || $password === '') {
-                        throw new BackupFailure('The backup archive password is unavailable.');
-                    }
-                    $comparison = BackupComparison::sideBySide(BackupComparison::compare($store, $before, $after, $password));
-                } catch (BackupFailure $e) {
-                    $error = $e->getMessage();
-                }
-            }
         } catch (QueryException) {
             abort(503, 'The backup database is unavailable.');
         }
@@ -412,8 +396,8 @@ final class BackupController extends Controller {
             'counts' => $counts,
             'rows' => $rows,
             'selected' => $selected,
-            'comparison' => $comparison,
-            'error' => $error,
+            'comparison' => $selected['comparison'] ?? null,
+            'error' => $selected['error'] ?? null,
         ], 200, ['Cache-Control' => 'private, no-store']);
     }
 

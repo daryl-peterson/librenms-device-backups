@@ -25,15 +25,14 @@ final class BackupComparison {
         object $latest,
         #[\SensitiveParameter] string $password,
     ): string {
-        if (!self::supports($latest, $previous)) {
-            throw new BackupFailure('Comparison requires two text configuration backups from the same profile.');
+        [$previousText, $latestText] = self::readPair($store, $previous, $latest, $password);
+        if ($previousText === $latestText) {
+            return '';
         }
 
-        Archives::verifyAvailable();
-        $member = Target::archiveMember($latest->profile);
-        $before = self::openConfig($store, $previous, $member, $password);
+        $before = self::stageConfig($previousText);
         try {
-            $after = self::openConfig($store, $latest, $member, $password);
+            $after = self::stageConfig($latestText);
             try {
                 $process = new Process([
                     'diff', '-u', '--label', 'Previous', '--label', 'Latest', '--',
@@ -56,6 +55,36 @@ final class BackupComparison {
         } finally {
             fclose($before);
         }
+    }
+
+    public static function hasChanges(
+        BackupStore $store,
+        object $previous,
+        object $latest,
+        #[\SensitiveParameter] string $password,
+    ): bool {
+        [$previousText, $latestText] = self::readPair($store, $previous, $latest, $password);
+
+        return $previousText !== $latestText;
+    }
+
+    private static function readPair(
+        BackupStore $store,
+        object $previous,
+        object $latest,
+        #[\SensitiveParameter] string $password,
+    ): array {
+        if (!self::supports($latest, $previous)) {
+            throw new BackupFailure('Comparison requires two text configuration backups from the same profile.');
+        }
+
+        Archives::verifyAvailable();
+        $member = Target::archiveMember($latest->profile);
+
+        return [
+            self::readConfig($store, $previous, $member, $password),
+            self::readConfig($store, $latest, $member, $password),
+        ];
     }
 
     /** Align removed and added lines within each contiguous change in a unified diff. */
@@ -114,13 +143,12 @@ final class BackupComparison {
         return ['hunks' => $hunks, 'truncated' => $truncated];
     }
 
-    /** @return resource */
-    private static function openConfig(
+    private static function readConfig(
         BackupStore $store,
         object $result,
         string $member,
         #[\SensitiveParameter] string $password,
-    ) {
+    ): string {
         if ($result->archive_bytes > self::MAX_ARCHIVE_BYTES) {
             throw new BackupFailure('This backup is too large to compare in the browser.');
         }
@@ -160,6 +188,12 @@ final class BackupComparison {
         }
 
         $text = str_replace("\r\n", "\n", $text);
+
+        return preg_replace('/^\h*(?:no\h+)?ntp\h+clock-period(?=\h|\n|\z)[^\n]*(?:\n|\z)/im', '', $text);
+    }
+
+    /** @return resource */
+    private static function stageConfig(#[\SensitiveParameter] string $text) {
         $config = tmpfile();
         if ($config === false) {
             throw new BackupFailure('Could not prepare the configuration for comparison.');
