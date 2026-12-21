@@ -3,6 +3,7 @@
 namespace DRP\DeviceBackups\Tests\Database;
 
 use DRP\DeviceBackups\Backup\Archives;
+use DRP\DeviceBackups\Backup\BackupComparison;
 use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\Web600Collector;
@@ -116,6 +117,20 @@ final class BackupStoreTest extends DatabaseTestCase {
         self::assertSame('success', $next['status']);
         self::assertSame([$next['id'], $latest['id']], $store->recentDownloads(12)->pluck('id')->all());
         self::assertSame('success', DB::table('device_backup_results')->where('id', $first['id'])->value('status'));
+    }
+
+    public function testPasswordOnlyChangesAppearInDiffsWithoutExposingTheValue(): void {
+        $store = new BackupStore();
+        $first = $this->capture($store, "interface ethernet0\nusername operator secret old-fixture\n");
+        $second = $this->capture($store, "interface ethernet0\nusername operator secret new-fixture\n");
+        $before = $store->findDownload(12, $first['id']);
+        $after = $store->findDownload(12, $second['id']);
+        $diff = BackupComparison::compare($store, $before, $after, 'fixture-password');
+
+        self::assertStringContainsString("-username operator secret [redacted]\n+username operator secret [redacted]", $diff);
+        self::assertStringNotContainsString('old-fixture', $diff);
+        self::assertStringNotContainsString('new-fixture', $diff);
+        self::assertTrue(BackupComparison::sideBySide($diff)['hunks'][0][1]['changed']);
     }
 
     public function testReturningToAnOlderConfigurationKeepsOnlyItsNewestArchivePerDevice(): void {

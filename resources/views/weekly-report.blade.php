@@ -82,7 +82,7 @@
                 @if ($comparison['truncated'])
                     <p class="alert alert-warning">This report shows the first 3,001 diff lines.</p>
                 @endif
-                <p><code>−</code> Removed · <code>+</code> Added</p>
+                <p><code>−</code> Removed · <code>+</code> Added. Recognized passwords and secrets appear as <code>[redacted]</code>.</p>
                 <div class="table-responsive">
                     <table class="table table-bordered weekly-config-changes">
                         <thead><tr><th colspan="2" scope="colgroup">Previous</th><th colspan="2" scope="colgroup">Latest</th></tr></thead>

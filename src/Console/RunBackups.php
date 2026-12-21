@@ -19,6 +19,7 @@ use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Backup\WeeklyBackupReport;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\PluginDb;
+use DRP\DeviceBackups\PluginSettings;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use phpseclib4\Exception\BaseException as SshException;
@@ -110,15 +111,16 @@ final class RunBackups extends Command {
             throw new BackupFailure('No enabled, enrolled devices matched. Enroll a device through Device Backups SSH Status or device-backups:configure.');
         }
 
-        $password = config('device-backups.archive_password');
-        if (!is_string($password) || $password === '') {
-            throw new BackupFailure('Set DEVICE_BACKUPS_ARCHIVE_PASSWORD in LibreNMS before running backups.');
+        $settings = PluginData::getSettings();
+        $password = PluginSettings::archivePassword($settings);
+        if ($password === null) {
+            throw new BackupFailure('Set a ZIP archive password in Settings or use DEVICE_BACKUPS_ARCHIVE_PASSWORD before running backups.');
         }
         Archives::verifyAvailable();
         $storage = storage_path('app/private/device-backups');
         $reserve = max(0, (int) config('device-backups.reserve_bytes'));
         $recipient = $this->option('scheduled')
-            ? (string) (PluginData::getSettings()['backup_report_email'] ?? '')
+            ? (string) ($settings['backup_report_email'] ?? '')
             : null;
         $schema = Schema::connection(PluginDb::getDbConnection());
         foreach (['device_backup_runs', 'device_backup_results', 'device_backup_chunks'] as $table) {

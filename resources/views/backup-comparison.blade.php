@@ -18,6 +18,7 @@
             <p>No configuration changes.</p>
         @else
             <p><code>+</code> Added lines · <code>-</code> Removed lines</p>
+            <p>Recognized passwords and secrets appear as <code>[redacted]</code>.</p>
             <pre>{{ $diff }}</pre>
         @endif
     @endcomponent

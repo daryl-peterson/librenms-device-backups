@@ -7,6 +7,7 @@ use PDOException;
 use Throwable;
 
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Contracts\Encryption\EncryptException;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -77,6 +78,7 @@ class PluginController extends Controller {
             'database' => $database,
             'databaseSaved' => PluginSettings::hasSavedDatabase($this->plugin->settings),
             'databaseReady' => PluginDb::isReady($this->plugin->settings),
+            'archivePasswordSaved' => PluginSettings::hasSavedArchivePassword($this->plugin->settings),
             'debugEnabled' => $this->plugin->settings[BackupDebugLog::SETTINGS_KEY] ?? false,
         ]);
     }
@@ -161,11 +163,41 @@ class PluginController extends Controller {
      * @since 0.0.1
      */
     public function saveSettings(Request $request): RedirectResponse {
+        if ($request->input('settings_action') === 'archive-password') {
+            return $this->saveArchivePassword($request);
+        }
         if ($request->input('database_action') === 'migrate') {
             return $this->migrateDatabase($request);
         }
 
         return $this->handleSettings($request, true);
+    }
+
+    private function saveArchivePassword(Request $request): RedirectResponse {
+        $this->validateAdmin();
+        $validator = Validator::make(
+            $request->only('archive_password'),
+            ['archive_password' => ['present', 'nullable', 'string', 'not_regex:/\x00/']],
+            attributes: ['archive_password' => 'ZIP archive password'],
+        );
+        if ($validator->fails()) {
+            return $this->settingsResponse($request, true, 'error', $validator->errors()->first());
+        }
+
+        $password = $validator->validated()['archive_password'];
+        try {
+            $saved = (new PluginSettings())->saveArchivePassword($password);
+        } catch (EncryptException | QueryException) {
+            $saved = false;
+        }
+        if (!$saved) {
+            return $this->settingsResponse($request, true, 'error', 'Could not save the ZIP archive password.');
+        }
+
+        $message = $password === null || $password === ''
+            ? 'ZIP archive password now uses the LibreNMS environment setting.'
+            : 'ZIP archive password saved.';
+        return $this->settingsResponse($request, true, 'success', $message);
     }
 
     /**

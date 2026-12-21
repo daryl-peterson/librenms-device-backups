@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Crypt;
  * @since       0.0.1
  */
 class PluginSettings {
+    private const ENCRYPTED_ARCHIVE_PASSWORD = 'encrypted_archive_password';
 
     /**
      * Import settings for the Device Backups plugin.
@@ -60,6 +61,43 @@ class PluginSettings {
 
     public static function hasSavedDatabase(array $settings): bool {
         return is_array($settings['database_connection'] ?? null);
+    }
+
+    public static function hasSavedArchivePassword(array $settings): bool {
+        return array_key_exists(self::ENCRYPTED_ARCHIVE_PASSWORD, $settings);
+    }
+
+    public static function archivePassword(array $settings): ?string {
+        if (!self::hasSavedArchivePassword($settings)) {
+            $password = config('device-backups.archive_password');
+            return is_string($password) && $password !== '' ? $password : null;
+        }
+
+        $encrypted = $settings[self::ENCRYPTED_ARCHIVE_PASSWORD];
+        if (!is_string($encrypted)) {
+            return null;
+        }
+
+        try {
+            $password = Crypt::decryptString($encrypted);
+            return $password !== '' ? $password : null;
+        } catch (DecryptException) {
+            return null;
+        }
+    }
+
+    public function saveArchivePassword(#[\SensitiveParameter] ?string $password): bool {
+        $encrypted = $password === null || $password === '' ? null : Crypt::encryptString($password);
+
+        return $this->updateSettings(static function (array $settings) use ($encrypted): array {
+            if ($encrypted === null) {
+                unset($settings[self::ENCRYPTED_ARCHIVE_PASSWORD]);
+            } else {
+                $settings[self::ENCRYPTED_ARCHIVE_PASSWORD] = $encrypted;
+            }
+
+            return $settings;
+        });
     }
 
     public static function databaseSettings(array $settings): array {

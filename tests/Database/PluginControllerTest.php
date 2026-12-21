@@ -44,6 +44,45 @@ final class PluginControllerTest extends PluginTestCase {
         self::assertStringContainsString('href="http://localhost/plugin/device-backups/settings"', $html);
     }
 
+    public function testZipArchivePasswordCanOverrideAndRestoreTheEnvironmentDefault(): void {
+        $this->saveDatabaseSettings();
+        $this->enableLayoutRendering();
+        $settings = static fn (): array => (new PluginSettings())->all();
+        $controller = new PluginController();
+        $action = ['settings_action' => 'archive-password'];
+        $password = '  saved ZIP test password  ';
+        $default = 'test archive password';
+
+        self::assertSame($default, PluginSettings::archivePassword($settings()));
+        $response = $controller->saveSettings($this->request('/', 'POST', $action + ['archive_password' => $password]));
+        self::assertStringEndsWith('/plugin/device-backups/settings', $response->getTargetUrl());
+        self::assertSame('ZIP archive password saved.', $this->session->get('success'));
+        self::assertSame($password, PluginSettings::archivePassword($settings()));
+        self::assertStringNotContainsString(trim($password), json_encode($settings(), JSON_THROW_ON_ERROR));
+
+        $html = (new PluginController())->settings()->render();
+        self::assertStringContainsString('name="archive_password"', $html);
+        self::assertStringContainsString('Using a password saved in Settings.', $html);
+        self::assertStringNotContainsString(trim($password), $html);
+        self::assertStringNotContainsString($default, $html);
+
+        $controller->saveSettings($this->request('/', 'POST', $action));
+        self::assertTrue($this->session->has('error'));
+        self::assertSame($password, PluginSettings::archivePassword($settings()));
+        $controller->saveSettings($this->request('/', 'POST', $action + ['archive_password' => "invalid\0password"]));
+        self::assertTrue($this->session->has('error'));
+        self::assertNull($this->session->getOldInput('archive_password'));
+        self::assertSame($password, PluginSettings::archivePassword($settings()));
+
+        $this->controller()->saveSettings($this->request('/', 'POST', self::CONNECTION));
+        self::assertSame($password, PluginSettings::archivePassword($settings()));
+
+        $controller->saveSettings($this->request('/', 'POST', $action + ['archive_password' => null]));
+        self::assertFalse(PluginSettings::hasSavedArchivePassword($settings()));
+        self::assertSame($default, PluginSettings::archivePassword($settings()));
+        self::assertSame(PluginDb::migrationVersion(), $settings()['database_migrations']);
+    }
+
     public function testSettingsRenderWithAndWithoutNewDebugRoutes(): void {
         $this->saveDatabaseSettings();
         $this->enableLayoutRendering();

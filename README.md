@@ -30,7 +30,7 @@ During installation, Laravel's package discovery clears a route cache that is mi
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
-3. Set `DEVICE_BACKUPS_ARCHIVE_PASSWORD` in LibreNMS's environment. Keep it with your recovery credentials. If you change it later, older ZIPs still need their original password.
+3. Set the **ZIP Archive Password** in **Device Backups → Settings**, or set `DEVICE_BACKUPS_ARCHIVE_PASSWORD` in LibreNMS's environment. Save the ZIP password field blank to use the environment value. Keep passwords with your recovery credentials. Existing ZIPs still need the password used to create them.
 4. Optionally enter a recipient under **Device Backups → Settings → Backup Report Email** and click **Test and Save Settings**. LibreNMS sends one email after each scheduled backup run. It identifies the run, shows the completed and failed counts, and lists each failed device with its error. Manual backup results are available in **Status**.
 
 Click **Send Test Email** to check delivery to the address currently in the field before saving it.
@@ -109,7 +109,7 @@ Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backup
 
 ## Weekly configuration reports
 
-**Device Backups → Weekly Report** lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Comparisons omit `ntp clock-period` commands, so diff line numbers refer to the filtered text. Keep enough backup versions to retain the archives needed for older comparisons.
+**Device Backups → Weekly Report** lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Comparisons omit `ntp clock-period` commands and lines starting with `# Built on` or `# Generated `, so diff line numbers refer to the filtered text. Keep enough backup versions to retain the archives needed for older comparisons.
 
 ## Download and restore
 

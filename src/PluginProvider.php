@@ -57,7 +57,7 @@ class PluginProvider extends ServiceProvider {
     public function register(): void {
         require_once __DIR__ . '/constants.php';
         $this->mergeConfigFrom(dirname(__DIR__) . '/config/device-backups.php', 'device-backups');
-        \Illuminate\Foundation\Http\Middleware\TrimStrings::except(['ssh_password', 'enable_password']);
+        \Illuminate\Foundation\Http\Middleware\TrimStrings::except(['ssh_password', 'enable_password', 'archive_password']);
 
         if ($this->app->runningInConsole()) {
             $this->app['events']->listen(CommandFinished::class, $this->clearStaleRouteCache(...));

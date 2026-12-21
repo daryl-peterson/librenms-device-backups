@@ -87,6 +87,22 @@
                 Migrations</button>
         </form>
         <hr>
+        <h2 class="h4">ZIP Archive Password</h2>
+        <form method="POST" action="{{ route($plugin->name . '.save-settings') }}">
+            @csrf
+            <input type="hidden" name="settings_action" value="archive-password">
+            <div class="form-group">
+                <label for="archive-password">Password</label>
+                <input type="password" class="form-control" id="archive-password" name="archive_password"
+                    autocomplete="new-password" aria-describedby="archive-password-help">
+                <p class="help-block" id="archive-password-help">
+                    {{ $archivePasswordSaved ? 'Using a password saved in Settings.' : 'Using the LibreNMS environment setting.' }}
+                    Save this field blank to use <code>DEVICE_BACKUPS_ARCHIVE_PASSWORD</code> from <code>.env</code>.
+                </p>
+            </div>
+            <button type="submit" class="btn btn-primary">Save ZIP Password</button>
+        </form>
+        <hr>
         <h2 class="h4">Backup Debug Logging</h2>
         @if (\Illuminate\Support\Facades\Route::has([$plugin->name . '.debug-settings', $plugin->name . '.debug-download']))
             <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup or reading an SSH host key, then download the log.</p>

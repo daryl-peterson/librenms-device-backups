@@ -8,6 +8,7 @@ use DRP\DeviceBackups\Backup\ManualBackupRequests;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Controllers\BackupController;
+use DRP\DeviceBackups\PluginSettings;
 use DRP\DeviceBackups\Tests\Support\PluginTestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -51,11 +52,11 @@ final class BackupControllerTest extends PluginTestCase {
             ], $archive, 0) + ['run' => $run];
         };
         $save($device->getKey(), '2026-12-02 12:00:00', "older configuration\n");
-        $before = $save($device->getKey(), '2026-12-03 12:00:00', "header\n ntp clock-period 100\nntp server 192.0.2.1\n");
-        $updated = "header\n\tNTP clock-period 101\nntp server 192.0.2.2\nadded line\n";
+        $before = $save($device->getKey(), '2026-12-03 12:00:00', "# Built on Monday\nheader\n ntp clock-period 100\nntp server 192.0.2.1\npassword fixture-context\n");
+        $updated = "# Built on Friday\nheader\n\tNTP clock-period 101\n# Generated at 08:30\nntp server 192.0.2.2\n# GeneratedOverride changed\npassword fixture-context\n";
         $save($device->getKey(), '2026-12-08 12:00:00', $updated);
-        $save($other->getKey(), '2026-12-02 12:00:00', "same config\nntp clock-period 100\n");
-        $save($other->getKey(), '2026-12-08 12:00:00', "same config\n");
+        $save($other->getKey(), '2026-12-02 12:00:00', "# Built on Monday\nsame config\nntp clock-period 100\n# Generated yesterday\n");
+        $save($other->getKey(), '2026-12-08 12:00:00', "# Built on Friday\nsame config\n# Generated today");
         $last = $save($device->getKey(), '2026-12-10 12:00:00', $updated);
         $save($device->getKey(), '2026-12-12 12:00:00', "later configuration\n");
 
@@ -73,9 +74,13 @@ final class BackupControllerTest extends PluginTestCase {
             'changed' => true,
         ], $data['comparison']['hunks'][0][1]);
         self::assertNull($data['comparison']['hunks'][0][2]['old']);
-        self::assertSame('added line', $data['comparison']['hunks'][0][2]['new']['text']);
+        self::assertSame('# GeneratedOverride changed', $data['comparison']['hunks'][0][2]['new']['text']);
         self::assertStringContainsString('no-store', $response->headers->get('Cache-Control'));
         self::assertStringNotContainsString('clock-period', $response->getContent());
+        self::assertStringNotContainsString('# Built on', $response->getContent());
+        self::assertStringNotContainsString('# Generated ', $response->getContent());
+        self::assertStringNotContainsString('fixture-context', $response->getContent());
+        self::assertStringContainsString('password [redacted]', $response->getContent());
 
         $manual = $controller->compare($other->getKey());
         self::assertSame('', $manual->original->getData()['diff']);
@@ -159,6 +164,8 @@ final class BackupControllerTest extends PluginTestCase {
     }
 
     public function testUnenrolledDeviceCanUploadAndDownloadANativeConfiguration(): void {
+        $password = 'saved ZIP test password';
+        self::assertTrue((new PluginSettings())->saveArchivePassword($password));
         $device = $this->device(['os' => 'sensaphone-web600']);
         $controller = new BackupController();
         $contents = "\0WEB600 fixture\xff";
@@ -189,7 +196,7 @@ final class BackupControllerTest extends PluginTestCase {
         $zip = new ZipArchive();
         self::assertTrue($zip->open($path));
         self::assertSame(ZipArchive::EM_AES_256, $zip->statName('programming.bin')['encryption_method']);
-        $zip->setPassword('test archive password');
+        $zip->setPassword($password);
         self::assertSame($contents, $zip->getFromName('programming.bin'));
         $zip->close();
     }

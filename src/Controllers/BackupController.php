@@ -28,6 +28,7 @@ use DRP\DeviceBackups\Backup\WeeklyBackupReport;
 use DRP\DeviceBackups\Helper;
 use DRP\DeviceBackups\Middleware\RequireBackupDatabase;
 use DRP\DeviceBackups\PluginData;
+use DRP\DeviceBackups\PluginSettings;
 use DRP\DeviceBackups\TraitValidateAdmin;
 
 /**
@@ -196,9 +197,8 @@ final class BackupController extends Controller {
             ])
             : redirect()->route('device-backups.backups.history', ['device' => $device->getKey()]);
 
-        $password = config('device-backups.archive_password');
-        if (!is_string($password) || $password === '') {
-            return $redirect->with('error', 'Set DEVICE_BACKUPS_ARCHIVE_PASSWORD before starting a backup.');
+        if (PluginSettings::archivePassword($this->plugin->settings) === null) {
+            return $redirect->with('error', 'Set a ZIP archive password in Settings or use DEVICE_BACKUPS_ARCHIVE_PASSWORD before starting a backup.');
         }
 
         try {
@@ -238,9 +238,9 @@ final class BackupController extends Controller {
             return $redirect->with('error', 'Choose the WEB600 programming.bin file from Setup → Admin → Programming Save.');
         }
 
-        $password = config('device-backups.archive_password');
-        if (!is_string($password) || $password === '') {
-            return $redirect->with('error', 'Set DEVICE_BACKUPS_ARCHIVE_PASSWORD before uploading a backup.');
+        $password = PluginSettings::archivePassword($this->plugin->settings);
+        if ($password === null) {
+            return $redirect->with('error', 'Set a ZIP archive password in Settings or use DEVICE_BACKUPS_ARCHIVE_PASSWORD before uploading a backup.');
         }
 
         $temp = tmpfile();
@@ -306,7 +306,7 @@ final class BackupController extends Controller {
     public function compare(int $device): Response {
         $store = $this->store();
         $model = $this->visibleDevice($device);
-        $password = config('device-backups.archive_password');
+        $password = PluginSettings::archivePassword($this->plugin->settings);
         $diff = null;
         $error = null;
 
@@ -315,7 +315,7 @@ final class BackupController extends Controller {
             $latest = $archives->first();
             $previous = $archives->get(1);
             abort_unless($previous !== null, 404, 'Keep at least two successful backups to compare.');
-            if (!is_string($password) || $password === '') {
+            if ($password === null) {
                 throw new BackupFailure('The backup archive password is unavailable.');
             }
             $diff = BackupComparison::compare($store, $previous, $latest, $password);
@@ -364,7 +364,7 @@ final class BackupController extends Controller {
             }
             $start = WeeklyBackupReport::start($end);
             $snapshots = $store->weeklySnapshots($start, $end->utc());
-            $password = config('device-backups.archive_password');
+            $password = PluginSettings::archivePassword($this->plugin->settings);
             $counts = $rows = [];
             foreach (Device::query()->whereIntegerInRaw('device_id', $snapshots->keys()->all())->orderBy('hostname')->cursor() as $model) {
                 if (Gate::denies('view', $model)) {

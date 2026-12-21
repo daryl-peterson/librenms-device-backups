@@ -25,7 +25,8 @@ final class BackupComparison {
         object $latest,
         #[\SensitiveParameter] string $password,
     ): string {
-        [$previousText, $latestText] = self::readPair($store, $previous, $latest, $password);
+        $redactor = new ComparisonRedactor();
+        [$previousText, $latestText] = self::readPair($store, $previous, $latest, $password, $redactor);
         if ($previousText === $latestText) {
             return '';
         }
@@ -48,7 +49,7 @@ final class BackupComparison {
                     throw new BackupFailure('Could not run the configuration comparison.');
                 }
 
-                return $process->getOutput();
+                return $redactor->display($process->getOutput());
             } finally {
                 fclose($after);
             }
@@ -63,7 +64,7 @@ final class BackupComparison {
         object $latest,
         #[\SensitiveParameter] string $password,
     ): bool {
-        [$previousText, $latestText] = self::readPair($store, $previous, $latest, $password);
+        [$previousText, $latestText] = self::readPair($store, $previous, $latest, $password, new ComparisonRedactor());
 
         return $previousText !== $latestText;
     }
@@ -73,6 +74,7 @@ final class BackupComparison {
         object $previous,
         object $latest,
         #[\SensitiveParameter] string $password,
+        ComparisonRedactor $redactor,
     ): array {
         if (!self::supports($latest, $previous)) {
             throw new BackupFailure('Comparison requires two text configuration backups from the same profile.');
@@ -82,8 +84,8 @@ final class BackupComparison {
         $member = Target::archiveMember($latest->profile);
 
         return [
-            self::readConfig($store, $previous, $member, $password),
-            self::readConfig($store, $latest, $member, $password),
+            $redactor->prepare(self::readConfig($store, $previous, $member, $password), $latest->profile),
+            $redactor->prepare(self::readConfig($store, $latest, $member, $password), $latest->profile),
         ];
     }
 
@@ -189,7 +191,7 @@ final class BackupComparison {
 
         $text = str_replace("\r\n", "\n", $text);
 
-        return preg_replace('/^\h*(?:no\h+)?ntp\h+clock-period(?=\h|\n|\z)[^\n]*(?:\n|\z)/im', '', $text);
+        return preg_replace('/^(?:(?i:\h*(?:no\h+)?ntp\h+clock-period)(?=\h|\n|\z)|# Built on|# Generated )[^\n]*(?:\n|\z)/m', '', $text);
     }
 
     /** @return resource */
