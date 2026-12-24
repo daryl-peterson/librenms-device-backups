@@ -1,8 +1,6 @@
-/vendor/
 .agents
 .aws
 .codex
-/.coverage/
 .docs
 .DS_Store
 .installed
@@ -13,3 +11,6 @@
 storage/
 test.sh
 /composer.lock
+/.coverage/
+/.phpunit.cache/
+/vendor/
