@@ -59,14 +59,38 @@ class PluginSettings {
         $this->settings = (array) $this->plugin?->settings;
     }
 
+    /**
+     * Check if there is a saved database connection.
+     *
+     * @param array $settings The plugin settings.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     public static function hasSavedDatabase(array $settings): bool {
         return is_array($settings['database_connection'] ?? null);
     }
 
+    /**
+     * Check if there is a saved archive password.
+     *
+     * @param array $settings The plugin settings.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     public static function hasSavedArchivePassword(array $settings): bool {
         return array_key_exists(self::ENCRYPTED_ARCHIVE_PASSWORD, $settings);
     }
 
+    /**
+     * Get the archive password from the plugin settings.
+     *
+     * @param array $settings The plugin settings.
+     * @return string|null
+     *
+     * @since 0.0.1
+     */
     public static function archivePassword(array $settings): ?string {
         if (!self::hasSavedArchivePassword($settings)) {
             $password = config('device-backups.archive_password');
@@ -86,6 +110,14 @@ class PluginSettings {
         }
     }
 
+    /**
+     * Save the archive password to the plugin settings.
+     *
+     * @param string|null $password The archive password.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     public function saveArchivePassword(#[\SensitiveParameter] ?string $password): bool {
         $encrypted = $password === null || $password === '' ? null : Crypt::encryptString($password);
 
@@ -100,6 +132,14 @@ class PluginSettings {
         });
     }
 
+    /**
+     * Get the database connection settings from the plugin settings.
+     *
+     * @param array $settings The plugin settings.
+     * @return array
+     *
+     * @since 0.0.1
+     */
     public static function databaseSettings(array $settings): array {
         $saved = $settings['database_connection'] ?? null;
         if (is_array($saved)) {
@@ -121,6 +161,15 @@ class PluginSettings {
         ];
     }
 
+    /**
+     * Save the database connection settings to the plugin settings.
+     *
+     * @param array $database The database connection settings.
+     * @param array $formSettings The form settings.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     public function saveConnections(array $database, array $formSettings): bool {
         return $this->updateSettings(function (array $settings) use ($database, $formSettings): array {
             if (!self::sameDatabase($settings, $database)) {
@@ -151,6 +200,15 @@ class PluginSettings {
         });
     }
 
+    /**
+     * Check if the given database connection matches the saved one.
+     *
+     * @param array $settings The plugin settings.
+     * @param array $database The database connection settings.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     private static function sameDatabase(array $settings, #[\SensitiveParameter] array $database): bool {
         if (!self::hasSavedDatabase($settings)) {
             return false;
@@ -163,6 +221,14 @@ class PluginSettings {
         }
     }
 
+    /**
+     * Get the database connection settings from the plugin settings.
+     *
+     * @param array $settings The plugin settings.
+     * @return array
+     *
+     * @since 0.0.1
+     */
     public function markMigrationsComplete(array $connection, string $version): bool {
         return $this->updateSettings(static function (array $settings) use ($connection, $version): ?array {
             if (($settings['database_connection'] ?? null) !== $connection) {
@@ -174,6 +240,14 @@ class PluginSettings {
         });
     }
 
+    /**
+     * Save the debug logging setting to the plugin settings.
+     *
+     * @param bool $enabled Whether debug logging is enabled.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     public function saveDebugLogging(bool $enabled): bool {
         return $this->updateSettings(static function (array $settings) use ($enabled): array {
             $settings[BackupDebugLog::SETTINGS_KEY] = $enabled;
@@ -181,6 +255,14 @@ class PluginSettings {
         });
     }
 
+    /**
+     * Save the backup schedule to the plugin settings.
+     *
+     * @param BackupSchedule $schedule The backup schedule.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     public function saveSchedule(BackupSchedule $schedule): bool {
         return $this->updateSettings(static function (array $settings) use ($schedule): array {
             $settings[BackupSchedule::SETTINGS_KEY] = [
@@ -194,6 +276,14 @@ class PluginSettings {
         });
     }
 
+    /**
+     * Save the database connection settings to the plugin settings.
+     *
+     * @param array $connection The database connection settings.
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     private function updateSettings(Closure $update): bool {
         if ($this->plugin === null) {
             return false;
@@ -312,5 +402,4 @@ class PluginSettings {
             return false;
         }
     }
-
 }
