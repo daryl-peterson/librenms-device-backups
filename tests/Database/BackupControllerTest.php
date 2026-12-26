@@ -119,14 +119,28 @@ final class BackupControllerTest extends PluginTestCase {
         $first = $store->record($data, $file);
         $store->record($data, $file);
         $foreign = $store->record(array_replace($data, ['device_id' => $id + 1]), $file);
-        $store->manageArchive($id, $first, 'baseline');
-        $store->manageArchive($id, $first, 'notes', notes: 'Approved <change>');
+        $this->user->username = 'network-admin';
+        $store->manageArchive($this->user, $id, $first, 'baseline');
+        $store->manageArchive($this->user, $id, $first, 'notes', notes: 'Approved <change>');
         $controller = new BackupController();
         $this->request();
         $html = $controller->history($id, new ManualBackupRequests())->render();
         self::assertStringContainsString('Known-good baseline', $html);
         self::assertStringContainsString('Approved &lt;change&gt;', $html);
         self::assertStringContainsString('Compare selected', $html);
+        self::assertStringContainsString('network-admin (#1)', $html);
+        self::assertStringContainsString('Notes added', $html);
+
+        $store->manageArchive($this->user, $id, $first, 'protect');
+        $storage = $controller->storage($this->request('/?search=' . $id));
+        $usage = $storage->getData();
+        self::assertSame(3 * filesize($file), $usage['bytes']);
+        self::assertSame(filesize($file), $usage['protectedBytes']);
+        self::assertSame(1, $usage['baselines']);
+        self::assertSame(1, $usage['devices']->total());
+        self::assertStringContainsString('Backup storage', $storage->render());
+        $store->manageArchive($this->user, $id, $first + 1, 'delete');
+        self::assertSame(2, $controller->storage($this->request())->getData()['archives']);
 
         $this->request("/?from=$first&to=$foreign");
         $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);

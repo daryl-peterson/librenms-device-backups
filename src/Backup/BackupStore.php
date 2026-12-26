@@ -3,6 +3,7 @@
 namespace DRP\DeviceBackups\Backup;
 
 use DRP\DeviceBackups\PluginDb;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
@@ -62,11 +63,12 @@ final class BackupStore {
      *
      * @since 0.0.1
      */
-    public function finish(int $run, bool $failed, string $emailStatus): void {
+    public function finish(int $run, bool $failed, string $emailStatus, ?string $alertStatus = null): void {
         $this->db->table('device_backup_runs')->where('id', $run)->update([
             'finished_at' => now('UTC'),
             'status' => $failed ? 'failed' : 'success',
             'email_status' => $emailStatus,
+            'change_alert_status' => $alertStatus,
         ]);
     }
 
@@ -85,8 +87,8 @@ final class BackupStore {
     }
 
     /** Record a verified capture and return the outcome for this attempt. */
-    public function recordCapture(array $result, string $archive, int $archiveLimit): array {
-        return $this->recordAttempt($result, $archive, $archiveLimit);
+    public function recordCapture(array $result, string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null): array {
+        return $this->recordAttempt($result, $archive, $archiveLimit, $comparisonPassword);
     }
 
     /** Publish a verified upload and its completed run together. */
@@ -100,13 +102,14 @@ final class BackupStore {
         }, 3);
     }
 
-    private function recordAttempt(array $result, ?string $archive, int $archiveLimit): array {
-        return $this->db->transaction(function () use ($result, $archive, $archiveLimit): array {
+    private function recordAttempt(array $result, ?string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null): array {
+        return $this->db->transaction(function () use ($result, $archive, $archiveLimit, $comparisonPassword): array {
+            $change = null;
             $device = $result['device_id'];
             $fingerprint = $result['content_sha256'] ?? null;
             $programming = ($result['profile'] ?? null) === Web600Collector::PROGRAMMING_PROFILE;
             if ($archive !== null && $result['status'] === 'success' && $fingerprint !== null) {
-                $latest = $this->storedArchives($device, $programming)->orderByDesc('id')->lockForUpdate()->first(['content_sha256']);
+                $latest = $this->storedArchives($device, $programming)->orderByDesc('id')->lockForUpdate()->first();
                 if ($latest !== null && $latest->content_sha256 === $fingerprint) {
                     $result['status'] = 'unchanged';
                     $result['sha256'] = null;
@@ -119,9 +122,13 @@ final class BackupStore {
             if ($archive !== null) {
                 $this->storeArchive($id, $archive, $result);
                 if ($result['status'] === 'success' && $fingerprint !== null) {
+                    // Compare while both archives still exist, even with retention set to one.
+                    if ($comparisonPassword !== null && $latest !== null) {
+                        $change = ChangeAlerts::inspect($this, $latest, (object) (['id' => $id] + $result), $comparisonPassword);
+                    }
                     // A return to an older configuration is a change. Keep its newest copy.
                     $duplicates = $this->storedArchives($device, $programming)->where('content_sha256', $fingerprint)->where('id', '<', $id);
-                    $this->removeArchives($duplicates);
+                    $this->removeArchives($duplicates, $device, 'Duplicate removed');
                 }
             }
 
@@ -129,7 +136,12 @@ final class BackupStore {
                 $this->expireArchives($device, $archiveLimit, $programming);
             }
 
-            return ['id' => $id, 'status' => $result['status']];
+            $attempt = ['id' => $id, 'status' => $result['status']];
+            if ($change !== null) {
+                $attempt['change'] = $change;
+            }
+
+            return $attempt;
         }, 3);
     }
 
@@ -181,21 +193,47 @@ final class BackupStore {
             return;
         }
 
-        $this->removeArchives($archives->where('id', '<', $oldestKept));
+        $this->removeArchives($archives->where('id', '<', $oldestKept), $device, 'Retention limit reached');
     }
 
-    private function removeArchives(Builder $archives): void {
+    private function removeArchives(Builder $archives, int $device, string $action, ?Authenticatable $actor = null): void {
         // Lock the same rows for chunk deletion and metadata updates, including duplicate cleanup.
         $ids = $archives->whereNull('baseline_device_id')->where('archive_protected', false)->lockForUpdate()->pluck('id');
-        foreach ($ids->chunk(500) as $batch) {
+        foreach ($ids->chunk(100) as $batch) {
+            $events = $batch->map(fn($id) => $this->auditEvent($device, $id, $action, $actor));
+            $this->db->table('device_backup_audit')->insert($events->values()->all());
             $this->db->table('device_backup_chunks')->whereIn('result_id', $batch)->delete();
             $this->db->table('device_backup_results')->whereIn('id', $batch)
                 ->update(['sha256' => null, 'archive_bytes' => null]);
         }
     }
 
-    public function manageArchive(int $device, int $id, string $action, ?string $tags = null, ?string $notes = null): bool {
-        return $this->db->transaction(function () use ($device, $id, $action, $tags, $notes): bool {
+    private function auditEvent(int $device, int $id, string $action, ?Authenticatable $actor): array {
+        return [
+            'device_id' => $device,
+            'result_id' => $id,
+            'user_id' => $actor?->getAuthIdentifier(),
+            'username' => $actor->username ?? $actor->name ?? null,
+            'created_at' => now('UTC'),
+            'action' => $action,
+        ];
+    }
+
+    public function auditLog(int $device): Paginator {
+        return $this->db->table('device_backup_audit')->where('device_id', $device)
+            ->orderByDesc('id')->simplePaginate(20, ['*'], 'audit_page')
+            ->withQueryString()->fragment('backup-audit');
+    }
+
+    public function manageArchive(
+        Authenticatable $actor,
+        int $device,
+        int $id,
+        string $action,
+        ?string $tags = null,
+        ?string $notes = null,
+    ): bool {
+        return $this->db->transaction(function () use ($actor, $device, $id, $action, $tags, $notes): bool {
             $query = $this->db->table('device_backup_results')->where('device_id', $device)
                 ->where('id', $id)->where('status', 'success')->whereNotNull('sha256')->where('archive_bytes', '>', 0);
             $row = (clone $query)->lockForUpdate()->first();
@@ -203,43 +241,69 @@ final class BackupStore {
                 return false;
             }
 
+            $details = [];
             switch ($action) {
                 case 'notes':
                     $notes = trim($notes ?? '');
-                    $query->update(['archive_notes' => $notes === '' ? null : $notes]);
+                    $notes = $notes === '' ? null : $notes;
+                    if ($row->archive_notes === $notes) {
+                        return true;
+                    }
+                    $event = $notes === null ? 'Notes cleared' : ($row->archive_notes === null ? 'Notes added' : 'Notes edited');
+                    $query->update(['archive_notes' => $notes]);
                     break;
                 case 'baseline':
                     // The nullable unique key permits only one baseline per device.
-                    $this->db->table('device_backup_results')->where('baseline_device_id', $device)
-                        ->update(['baseline_device_id' => null]);
+                    if ($row->baseline_device_id !== null) {
+                        return true;
+                    }
+                    $current = $this->db->table('device_backup_results')->where('baseline_device_id', $device);
+                    $previous = (clone $current)->lockForUpdate()->value('id');
+                    $event = $previous === null ? 'Baseline set' : 'Baseline replaced';
+                    $details['previous_baseline_id'] = $previous;
+                    $current->update(['baseline_device_id' => null]);
                     $query->update(['baseline_device_id' => $device]);
                     break;
                 case 'clear-baseline':
+                    if ($row->baseline_device_id === null) {
+                        return true;
+                    }
+                    $event = 'Baseline cleared';
                     $query->update(['baseline_device_id' => null]);
                     break;
                 case 'tags':
                     $labels = array_map('trim', explode(',', $tags ?? ''));
                     $labels = array_unique(array_filter($labels, 'strlen'));
-                    $query->update(['archive_tags' => $labels ? implode(',', $labels) : null]);
+                    $tags = $labels ? implode(',', $labels) : null;
+                    if ($row->archive_tags === $tags) {
+                        return true;
+                    }
+                    $event = 'Tags changed';
+                    $details = ['old_tags' => $row->archive_tags, 'new_tags' => $tags];
+                    $query->update(['archive_tags' => $tags]);
                     break;
                 case 'protect':
                 case 'unprotect':
+                    if ((bool) $row->archive_protected === ($action === 'protect')) {
+                        return true;
+                    }
+                    $event = $action === 'protect' ? 'Protection enabled' : 'Protection removed';
                     $query->update(['archive_protected' => $action === 'protect']);
                     break;
                 case 'delete':
                     if ($row->archive_protected || $row->baseline_device_id !== null) {
                         return false;
                     }
-                    $this->removeArchives($query);
-                    break;
+                    $this->removeArchives($query, $device, 'Archive deleted', $actor);
+                    return true;
                 default:
                     return false;
             }
 
+            $this->db->table('device_backup_audit')->insert($this->auditEvent($device, $id, $event, $actor) + $details);
             return true;
         }, 3);
     }
-
 
     /**
      * Find a backup run by its ID.
@@ -350,6 +414,22 @@ final class BackupStore {
         return $id === null
             ? $this->excludeProgramming($query, 'results.profile')->orderByDesc('results.id')->first()
             : $query->where('results.id', $id)->first();
+    }
+
+    public function storageByDevice(): Collection {
+        $protected = 'archive_protected = 1 OR baseline_device_id IS NOT NULL';
+        $usage = $this->db->table('device_backup_results')
+            ->where('status', 'success')->whereNotNull('sha256')->where('archive_bytes', '>', 0)
+            ->groupBy('device_id')
+            ->selectRaw('device_id, MAX(id) AS newest, COUNT(*) AS archives, SUM(archive_bytes) AS bytes')
+            ->selectRaw("SUM(CASE WHEN $protected THEN 1 ELSE 0 END) AS protected_count")
+            ->selectRaw("SUM(CASE WHEN $protected THEN archive_bytes ELSE 0 END) AS protected_bytes")
+            ->selectRaw('COUNT(baseline_device_id) AS baselines');
+
+        return $this->db->query()->fromSub($usage, 'usage_totals')
+            ->join('device_backup_results as latest', 'latest.id', '=', 'usage_totals.newest')
+            ->select('usage_totals.*', 'latest.hostname')
+            ->orderByDesc('usage_totals.bytes')->orderBy('usage_totals.device_id')->get();
     }
 
     public function archiveChoices(int $device): Collection {

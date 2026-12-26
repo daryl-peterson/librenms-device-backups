@@ -28,6 +28,7 @@
                             <th scope="col">No change</th>
                             <th scope="col">Failed</th>
                             <th scope="col">Report Email</th>
+                            <th scope="col">Change Alert</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -54,10 +55,15 @@
                                 <td>@include($plugin->name . '::partials.backup-status-badge', [
                                     'state' => $entry->email_status,
                                 ])</td>
+                                <td>@if ($entry->change_alert_status ?? null)
+                                    @include($plugin->name . '::partials.backup-status-badge', ['state' => $entry->change_alert_status])
+                                @else
+                                    —
+                                @endif</td>
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="8">No backup runs yet.</td>
+                                <td colspan="9">No backup runs yet.</td>
                             </tr>
                         @endforelse
                     </tbody>

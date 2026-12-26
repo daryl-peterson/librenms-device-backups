@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controller;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -153,6 +154,7 @@ final class BackupController extends Controller {
                 'latest' => $archives->first(),
                 'isWeb600' => $model !== null && Target::isWeb600($model),
                 'latestProgramming' => $store->latestWeb600Programming($device),
+                'audit' => $store->auditLog($device),
                 'baseline' => $choices->firstWhere('baseline_device_id', $device),
                 'comparisonGroups' => $choices->groupBy('profile')->filter(
                     fn($group) => BackupComparison::supports($group->first(), $group->get(1))
@@ -192,7 +194,7 @@ final class BackupController extends Controller {
         $id = (int) $device->getKey();
         $redirect = redirect()->route('device-backups.backups.history', ['device' => $id]);
         try {
-            if (!$store->manageArchive($id, $backup, $data['action'], $data['tags'] ?? null, $data['notes'] ?? null)) {
+            if (!$store->manageArchive(Auth::user(), $id, $backup, $data['action'], $data['tags'] ?? null, $data['notes'] ?? null)) {
                 return $redirect->with('error', 'The archive is unavailable or protected from deletion.');
             }
         } catch (QueryException) {
@@ -378,6 +380,37 @@ final class BackupController extends Controller {
             'diff' => $diff,
             'error' => $error,
         ], $error === null ? 200 : 422, ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function storage(Request $request): View|RedirectResponse {
+        $store = $this->store();
+        try {
+            $usage = $store->storageByDevice();
+        } catch (QueryException) {
+            return $this->backupDatabaseSettings();
+        }
+
+        $search = $this->searchTerm($request->query('search'));
+        $filtered = $usage->filter(static fn($row) => $search === ''
+            || str_contains(mb_strtolower($row->hostname), mb_strtolower($search))
+            || (string) $row->device_id === $search);
+        $page = max(1, min($request->integer('page', 1), (int) ceil($filtered->count() / 25)));
+        $devices = new \Illuminate\Pagination\LengthAwarePaginator(
+            $filtered->forPage($page, 25)->values(), $filtered->count(), 25, $page,
+            ['path' => $request->url(), 'query' => ['search' => $search]]
+        );
+
+        return view($this->plugin->name . '::storage', [
+            'plugin' => $this->plugin,
+            'devices' => $devices,
+            'search' => $search,
+            'deviceCount' => $usage->count(),
+            'bytes' => $usage->sum('bytes'),
+            'archives' => $usage->sum('archives'),
+            'protectedBytes' => $usage->sum('protected_bytes'),
+            'protectedCount' => $usage->sum('protected_count'),
+            'baselines' => $usage->sum('baselines'),
+        ]);
     }
 
     public function weeklyReport(Request $request): Response {

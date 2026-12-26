@@ -25,48 +25,85 @@ final class BackupStoreTest extends DatabaseTestCase {
     }
 
     public function testArchiveProtectionTagsAndDeletion(): void {
+        $actor = new \Illuminate\Auth\GenericUser(['id' => 34, 'username' => 'admin']);
         $store = new BackupStore();
         [$archive, $metadata] = $this->backupFixture($store);
         $metadata['content_sha256'] = hash('sha256', 'A');
         $id = $store->record($metadata, $archive);
-        self::assertFalse($store->manageArchive(18, $id, 'delete'));
-        self::assertTrue($store->manageArchive(12, $id, 'protect'));
-        self::assertTrue($store->manageArchive(12, $id, 'tags', ' baseline, ticket-123,baseline '));
+        self::assertFalse($store->manageArchive($actor, 18, $id, 'delete'));
+        self::assertTrue($store->manageArchive($actor, 12, $id, 'protect'));
+        self::assertTrue($store->manageArchive($actor, 12, $id, 'tags', ' baseline, ticket-123,baseline '));
         self::assertSame('baseline,ticket-123', $store->results(search: 'TICKET-123')->items()[0]->archive_tags);
-        self::assertFalse($store->manageArchive(12, $id, 'delete'));
+        self::assertFalse($store->manageArchive($actor, 12, $id, 'delete'));
         $other = $store->record(array_replace($metadata, ['content_sha256' => hash('sha256', 'B')]), $archive, 1);
         self::assertNotNull($store->findDownload(12, $other));
         $store->record($metadata, $archive, 1);
         self::assertNull($store->findDownload(12, $other));
         $store->export($id, $this->path('protected.zip'));
-        self::assertTrue($store->manageArchive(12, $id, 'unprotect'));
-        self::assertTrue($store->manageArchive(12, $id, 'delete'));
-        self::assertFalse($store->manageArchive(12, $id, 'protect'));
+        self::assertTrue($store->manageArchive($actor, 12, $id, 'unprotect'));
+        self::assertTrue($store->manageArchive($actor, 12, $id, 'delete'));
+        self::assertFalse($store->manageArchive($actor, 12, $id, 'protect'));
         self::assertNull($store->findDownload(12, $id));
         self::assertSame(0, DB::table('device_backup_chunks')->where('result_id', $id)->count());
         self::assertSame(3, DB::table('device_backup_results')->count());
     }
 
     public function testBaselineSwitchPreservesExplicitProtectionAndOtherDevices(): void {
+        $actor = new \Illuminate\Auth\GenericUser(['id' => 34, 'username' => 'admin']);
         $store = new BackupStore();
         [$archive, $metadata] = $this->backupFixture($store);
         $first = $store->record($metadata, $archive);
         $other = $store->record(array_replace($metadata, ['device_id' => 18]), $archive);
-        self::assertTrue($store->manageArchive(18, $other, 'baseline'));
-        self::assertTrue($store->manageArchive(12, $first, 'baseline'));
-        self::assertFalse($store->manageArchive(12, $first, 'delete'));
+        self::assertTrue($store->manageArchive($actor, 18, $other, 'baseline'));
+        self::assertTrue($store->manageArchive($actor, 12, $first, 'baseline'));
+        self::assertFalse($store->manageArchive($actor, 12, $first, 'delete'));
         $second = $store->record($metadata, $archive, 1);
-        self::assertTrue($store->manageArchive(12, $first, 'protect'));
-        self::assertTrue($store->manageArchive(12, $first, 'notes', notes: 'Approved after upgrade'));
-        self::assertTrue($store->manageArchive(12, $second, 'baseline'));
+        self::assertTrue($store->manageArchive($actor, 12, $first, 'protect'));
+        self::assertTrue($store->manageArchive($actor, 12, $first, 'notes', notes: 'Approved after upgrade'));
+        self::assertTrue($store->manageArchive($actor, 12, $second, 'baseline'));
         self::assertSame([$second], $store->archiveChoices(12)->whereNotNull('baseline_device_id')->pluck('id')->all());
+        $replacement = $store->auditLog(12)->items()[0];
+        self::assertSame('Baseline replaced', $replacement->action);
+        self::assertSame($first, $replacement->previous_baseline_id);
+        self::assertSame($second, $replacement->result_id);
         self::assertSame(18, $store->findDownload(18, $other)->baseline_device_id);
-        self::assertFalse($store->manageArchive(12, $first, 'delete'));
+        self::assertFalse($store->manageArchive($actor, 12, $first, 'delete'));
         self::assertSame($first, $store->results(search: 'approved')->items()[0]->id);
-        self::assertTrue($store->manageArchive(12, $first, 'notes', notes: ''));
+        self::assertTrue($store->manageArchive($actor, 12, $first, 'notes', notes: ''));
         self::assertNull($store->findDownload(12, $first)->archive_notes);
-        self::assertTrue($store->manageArchive(12, $second, 'clear-baseline'));
-        self::assertTrue($store->manageArchive(12, $second, 'delete'));
+        self::assertTrue($store->manageArchive($actor, 12, $second, 'clear-baseline'));
+        self::assertTrue($store->manageArchive($actor, 12, $second, 'delete'));
+    }
+
+    public function testAuditTracksOnlyChangesAndRollsBackWhenLoggingFails(): void {
+        $store = new BackupStore();
+        [$archive, $metadata] = $this->backupFixture($store);
+        $id = $store->record($metadata, $archive);
+        $actor = new \Illuminate\Auth\GenericUser(['id' => 42, 'username' => 'operator']);
+        $store->manageArchive($actor, 12, $id, 'tags', 'core');
+        $store->manageArchive($actor, 12, $id, 'tags', 'core, upgrade');
+        $store->manageArchive($actor, 12, $id, 'tags', 'core,upgrade');
+        $store->manageArchive($actor, 12, $id, 'protect');
+        self::assertFalse($store->manageArchive($actor, 12, $id, 'delete'));
+        $store->manageArchive($actor, 12, $id, 'unprotect');
+        $store->manageArchive($actor, 12, $id, 'delete');
+        $events = $store->auditLog(12)->items();
+        self::assertSame(['Archive deleted', 'Protection removed', 'Protection enabled', 'Tags changed', 'Tags changed'],
+            array_column($events, 'action'));
+        self::assertSame('core', $events[3]->old_tags);
+        self::assertSame('core,upgrade', $events[3]->new_tags);
+        self::assertSame(42, $events[0]->user_id);
+        self::assertSame('operator', $events[0]->username);
+        self::assertSame([], $store->auditLog(18)->items());
+
+        $next = $store->record($metadata, $archive);
+        DB::statement('DROP TABLE device_backup_audit');
+        $this->expectException(\Illuminate\Database\QueryException::class);
+        try {
+            $store->manageArchive($actor, 12, $next, 'protect');
+        } finally {
+            self::assertFalse((bool) $store->findDownload(12, $next)->archive_protected);
+        }
     }
 
     public function testBadChecksumRollsBackTheResultAndItsChunks(): void {
@@ -106,6 +143,8 @@ final class BackupStoreTest extends DatabaseTestCase {
         self::assertSame(0, DB::table('device_backup_chunks')->whereIn('result_id', [$oldest, $older])->count());
         self::assertSame([$newest, $failed, $newer, $older, $oldest], $store->results(device: 12)->getCollection()->pluck('id')->all());
         self::assertSame([$newest, $newer, $failed, $older, $oldest], $store->results(device: 12, sort: 'archive')->getCollection()->pluck('id')->all());
+        self::assertNull($store->auditLog(12)->items()[0]->user_id);
+        self::assertSame('Retention limit reached', $store->auditLog(12)->items()[0]->action);
         self::assertSame(5, $store->runs()->items()[0]->succeeded);
     }
 
@@ -227,7 +266,21 @@ final class BackupStoreTest extends DatabaseTestCase {
         ]];
     }
 
-    private function capture(BackupStore $store, string $configuration, int $limit = 2, int $device = 12): array {
+    public function testAlertComparesBeforeRetentionAndSkipsNoise(): void {
+        $store = new BackupStore();
+        $capture = fn($text) => $this->capture($store, $text, 1, 12, 'fixture-password');
+        $first = $capture("header\nntp clock-period 10\n");
+        self::assertArrayNotHasKey('change', $first);
+        self::assertArrayNotHasKey('change', $capture("header\nntp clock-period 10\n"));
+        $noise = $capture("header\nntp clock-period 20\n");
+        self::assertArrayNotHasKey('change', $noise);
+        $changed = $capture("header\nhostname core\n");
+        self::assertSame('Configuration changed', $changed['change']);
+        self::assertNull($store->findDownload(12, $noise['id']));
+        self::assertArrayNotHasKey('change', $this->capture($store, 'alerts disabled'));
+    }
+
+    private function capture(BackupStore $store, string $configuration, int $limit = 2, int $device = 12, ?string $password = null): array {
         $run = $store->start();
         $source = $this->path("capture-$run.txt");
         $archive = $this->path("capture-$run.zip");
@@ -238,6 +291,6 @@ final class BackupStoreTest extends DatabaseTestCase {
             'run_id' => $run, 'device_id' => $device, 'hostname' => 'router.example.test',
             'profile' => 'ios', 'status' => 'success', 'sha256' => $checksum, 'archive_bytes' => filesize($archive),
             'content_sha256' => Archives::captureFingerprint(['running-config.txt' => $source]),
-        ], $archive, $limit);
+        ], $archive, $limit, $password);
     }
 }

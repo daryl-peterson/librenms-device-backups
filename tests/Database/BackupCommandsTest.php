@@ -183,6 +183,28 @@ final class BackupCommandsTest extends PluginTestCase {
         $this->assertCommand(RunBackups::class, ['--check' => true], Command::FAILURE, 'tables are missing');
     }
 
+    public function testChangeMailIsGroupedAndExcludesConfigurationText(): void {
+        $send = fn($changes) => \DRP\DeviceBackups\Backup\ChangeAlerts::send('alerts@example.test', 8, $changes);
+        self::assertSame('not_sent', $send([]));
+        self::assertSame([], MailFixture::$messages);
+        $change = ['id' => 10, 'change' => 'Configuration changed', 'hostname' => 'edge', 'config' => 'private text'];
+        self::assertSame('sent', $send([$change + ['device_id' => 4], $change + ['device_id' => 5]]));
+        self::assertCount(1, MailFixture::$messages);
+        $body = MailFixture::$messages[0]['body'];
+        self::assertStringContainsString('device #4', $body);
+        self::assertStringContainsString('device #5', $body);
+        self::assertStringNotContainsString('private text', $body);
+        MailFixture::$delivered = false;
+        $status = $send([$change + ['device_id' => 4]]);
+        self::assertSame('failed', $status);
+        $store = new \DRP\DeviceBackups\Backup\BackupStore();
+        $run = $store->start();
+        $store->finish($run, false, 'sent', $status);
+        self::assertSame('failed', $store->findRun($run)->change_alert_status);
+        self::assertSame('success', $store->findRun($run)->status);
+        self::assertSame('sent', $store->findRun($run)->email_status);
+    }
+
     public function testScheduledRunReportsFailuresAndRecordsMailStatus(): void {
         $settings = ['database_connection' => ['database' => 'backups'], 'database_migrations' => PluginDb::migrationVersion()];
         $this->plugin($settings + ['backup_report_email' => 'reports@example.test']);

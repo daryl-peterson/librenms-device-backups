@@ -115,6 +115,18 @@ Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backup
 
 In **Backup History**, select **From** and **To** to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Binary programming files cannot be compared.
 
+### Configuration change alerts
+
+Set **Settings → Configuration Change Alert Email** and save to enable alerts independently of scheduled reports. Clear the address to disable them. Scheduled, command-line and on-demand collections send at most one alert per run. First captures, unchanged configurations and manual file uploads do not trigger alerts. Comparisons use the previous retained capture, even with a retention limit of one. Supported text profiles use the weekly report's noise filters. Other profiles report changes to fingerprinted archive contents. Failed text comparisons are flagged for review. Emails include device names, archive IDs and history links without configuration text. Check **Status → Change Alert** for delivery results.
+
+### Storage
+
+Open **Storage** to see retained encrypted ZIP sizes, protected copies and unprotected copies. Baselines count toward protected storage once, even when explicitly protected. Search by hostname or device ID and select a device to manage its backups. Totals cover all devices regardless of search and exclude database overhead.
+
+### Archive management
+
+Open **Backup History → View audit log** to review changes for a device, newest first. Each entry shows the time, archive ID, action, and the LibreNMS username and user ID at the time of the change. Tag edits include the old and new tags. Baseline replacements identify both archives. Note events record additions, edits and removals without copying the text. Automatic retention and duplicate removal appear as **System**. Entries survive archive deletion. Logging starts when you apply the migration and covers successful changes only.
+
 Under **Manage archive**, save up to 2,000 characters of searchable notes or clear the field to remove them. Notes remain in history and are stored outside the encrypted ZIP. Keep secrets out of notes. **Set known-good baseline** designates one archive per device and blocks deletion and cleanup. Replacing or clearing it restores the old archive's regular retention settings. Use **Protect archive** to keep it independently.
 
 In **Backup History**, open **Manage archive** beside a download. Save comma-separated tags such as `baseline, ticket-123` or clear the field to remove them. Search for tags on the status page. **Protect archive** prevents manual deletion and automatic cleanup, including duplicate replacement. Protected copies are extra to the retention limit. Tags alone do not protect a copy. Removing protection makes it eligible for cleanup again. **Delete archive** permanently removes the stored ZIP after confirmation and preserves the attempt and its tags.

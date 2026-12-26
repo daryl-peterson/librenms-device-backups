@@ -1,0 +1,84 @@
+@extends('layouts.librenmsv1')
+
+@section('content')
+    @php
+        $size = static function ($bytes) {
+            $units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+            $index = min(count($units) - 1, (int) floor(log(max(1, $bytes), 1024)));
+            return number_format($bytes / (1024 ** $index), $index ? 2 : 0) . ' ' . $units[$index];
+        };
+        $percent = $bytes ? 100 * $protectedBytes / $bytes : 0;
+    @endphp
+    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
+        <h3>Backup storage</h3>
+        <p>Encrypted archives across all devices. Sizes exclude database indexes, history, and other database overhead.</p>
+        <div class="row">
+            <div class="col-sm-4">
+                <h4>Total stored</h4>
+                <strong class="h3">{{ $size($bytes) }}</strong>
+                <p>{{ number_format($archives) }} archives across {{ number_format($deviceCount) }} devices</p>
+            </div>
+            <div class="col-sm-4">
+                <h4>Protected</h4>
+                <strong class="h3">{{ $size($protectedBytes) }}</strong>
+                <p>{{ number_format($protectedCount) }} archives including {{ number_format($baselines) }} known-good baselines</p>
+            </div>
+            <div class="col-sm-4">
+                <h4>Subject to retention</h4>
+                <strong class="h3">{{ $size($bytes - $protectedBytes) }}</strong>
+                <p>{{ number_format($archives - $protectedCount) }} unprotected archives</p>
+            </div>
+        </div>
+        @if ($bytes)
+            <div class="progress" aria-hidden="true" style="margin-bottom: 4px">
+                <div class="progress-bar progress-bar-success" style="width: {{ $percent }}%"></div>
+                <div class="progress-bar" style="width: {{ 100 - $percent }}%"></div>
+            </div>
+            <p>{{ number_format($percent, 1) }}% of archive storage is protected.</p>
+        @endif
+        <h4>Usage by device</h4>
+        <form method="get" class="form-inline" action="{{ route('device-backups.backups.storage') }}">
+            <label for="storage-search">Hostname or device ID</label>
+            <input class="form-control" type="search" name="search" id="storage-search" maxlength="128" value="{{ $search }}">
+            <button class="btn btn-default">Search</button>
+            @if ($search !== '')
+                <a href="{{ route('device-backups.backups.storage') }}">Clear search</a>
+            @endif
+        </form>
+        <div class="table-responsive">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th scope="col">Device</th>
+                        <th scope="col">Archives</th>
+                        <th scope="col">Stored</th>
+                        <th scope="col">Share of total</th>
+                        <th scope="col">Protected</th>
+                        <th scope="col">Baseline</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @forelse ($devices as $row)
+                        @php $share = 100 * $row->bytes / $bytes; @endphp
+                        <tr>
+                            <td><a href="{{ route('device-backups.backups.history', ['device' => $row->device_id]) }}">{{ $row->hostname }} (#{{ $row->device_id }})</a></td>
+                            <td>{{ number_format($row->archives) }}</td>
+                            <td title="{{ number_format($row->bytes) }} bytes">{{ $size($row->bytes) }}</td>
+                            <td>
+                                {{ number_format($share, 1) }}%
+                                <div class="progress" aria-hidden="true" style="height: 6px; margin-bottom: 0">
+                                    <div class="progress-bar" style="width: {{ $share }}%"></div>
+                                </div>
+                            </td>
+                            <td>{{ $size($row->protected_bytes) }} ({{ $row->protected_count }})</td>
+                            <td>{{ $row->baselines ? 'Yes' : '—' }}</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="6">{{ $search === '' ? 'No retained archives yet.' : 'No matching devices.' }}</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+        {{ $devices->links('pagination::simple-bootstrap-3') }}
+    @endcomponent
+@endsection

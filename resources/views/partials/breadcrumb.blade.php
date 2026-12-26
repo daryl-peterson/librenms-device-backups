@@ -18,6 +18,9 @@
     if ($admin && \Illuminate\Support\Facades\Route::has('device-backups.backups.weekly-report') && $plugin->isDbReady) {
         $links[] = ['Weekly Report', route('device-backups.backups.weekly-report'), ['device-backups.backups.weekly-report']];
     }
+    if ($admin && \Illuminate\Support\Facades\Route::has('device-backups.backups.storage') && $plugin->isDbReady) {
+        $links[] = ['Storage', route('device-backups.backups.storage'), ['device-backups.backups.storage']];
+    }
     if ($admin) {
         $links[] = ['Settings', route('device-backups.settings'), ['device-backups.settings']];
     }

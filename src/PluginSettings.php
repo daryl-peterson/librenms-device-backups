@@ -131,6 +131,10 @@ class PluginSettings {
             }
             unset($settings['password']);
 
+            if (array_key_exists('change_alert_email', $formSettings)) {
+                $settings['change_alert_email'] = $formSettings['change_alert_email'];
+            }
+
             if (array_key_exists('backup_report_email', $formSettings)) {
                 $settings['backup_report_email'] = $formSettings['backup_report_email'];
             }

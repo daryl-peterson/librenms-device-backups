@@ -63,6 +63,7 @@
                 <button type="submit" class="btn btn-primary">Compare selected</button>
             </form>
         @endforeach
+        <p><a href="#backup-audit">View audit log</a></p>
         <div id="backup-attempts">
             @include($plugin->name . '::partials.backup-results', [
                 'showDevice' => false,
@@ -71,5 +72,6 @@
                 'sortArchive' => true,
             ])
         </div>
+        @include('device-backups::partials.archive-audit')
     @endcomponent
 @endsection

@@ -62,6 +62,15 @@
             </div>
 
             <div class="form-group">
+                <label for="change_alert_email">Configuration Change Alert Email</label>
+                <input type="email" class="form-control" id="change_alert_email" name="change_alert_email"
+                    value="{{ old('change_alert_email', $plugin->settings['change_alert_email'] ?? '') }}"
+                    aria-describedby="change-alert-help" maxlength="254">
+                <p class="help-block" id="change-alert-help">One email per run when a collected configuration changes.
+                    Includes device names and links only. Leave blank to disable change alerts.</p>
+            </div>
+
+            <div class="form-group">
                 <label for="backups_per_device">Backups to Keep per Device</label>
                 <input type="number" class="form-control" id="backups_per_device" name="backups_per_device"
                     min="0" step="1" required value="{{ old('backups_per_device', $plugin->settings['backups_per_device'] ?? 0) }}"

@@ -16,6 +16,7 @@ use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
+use DRP\DeviceBackups\Backup\ChangeAlerts;
 use DRP\DeviceBackups\Backup\WeeklyBackupReport;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\PluginDb;
@@ -123,7 +124,7 @@ final class RunBackups extends Command {
             ? (string) ($settings['backup_report_email'] ?? '')
             : null;
         $schema = Schema::connection(PluginDb::getDbConnection());
-        foreach (['device_backup_runs', 'device_backup_results', 'device_backup_chunks'] as $table) {
+        foreach (['device_backup_runs', 'device_backup_results', 'device_backup_chunks', 'device_backup_audit'] as $table) {
             if (!$schema->hasTable($table)) {
                 throw new BackupFailure('Backup database tables are missing. Run the Device Backups migration for the configured database.');
             }
@@ -189,6 +190,8 @@ final class RunBackups extends Command {
         $settings = PluginData::getSettings();
         $archiveLimit = (int) ($settings['backups_per_device'] ?? 0);
         $debugEnabled = (bool) ($settings[BackupDebugLog::SETTINGS_KEY] ?? false);
+        $alertRecipient = filter_var($settings['change_alert_email'] ?? '', FILTER_VALIDATE_EMAIL);
+        $changes = [];
         $failures = [];
         $success = 0;
         $unchanged = 0;
@@ -203,7 +206,10 @@ final class RunBackups extends Command {
                 try {
                     if ($result['status'] === 'success') {
                         $debug?->step('store backup');
-                        $attempt = $store->recordCapture($result, $archive, $archiveLimit);
+                        $attempt = $store->recordCapture($result, $archive, $archiveLimit, $alertRecipient ? $password : null);
+                        if (isset($attempt['change'])) {
+                            $changes[] = $attempt + ['device_id' => $result['device_id'], 'hostname' => $result['hostname']];
+                        }
                         $id = $attempt['id'];
                         $result['status'] = $attempt['status'];
                     } else {
@@ -276,10 +282,14 @@ final class RunBackups extends Command {
             }
         }
 
-        $store->finish($run, $failed, $emailStatus);
+        $alertStatus = $alertRecipient ? ChangeAlerts::send($alertRecipient, $run, $changes) : null;
+        if ($alertStatus === 'failed') {
+            $this->warn('Configuration change alert delivery failed.');
+        }
+        $store->finish($run, $failed, $emailStatus, $alertStatus);
         $this->info("Run $run. Succeeded: $success. No change: $unchanged. Failed: $failure. Email: $emailStatus.");
 
-        return $failed || $emailStatus === 'failed' ? self::FAILURE : self::SUCCESS;
+        return $failed || $emailStatus === 'failed' || $alertStatus === 'failed' ? self::FAILURE : self::SUCCESS;
     }
 
     private function deviceSettings(Device $device): array {
