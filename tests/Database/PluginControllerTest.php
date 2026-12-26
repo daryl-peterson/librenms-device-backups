@@ -149,9 +149,11 @@ final class PluginControllerTest extends PluginTestCase {
         $controller->saveSettings($this->request('/', 'POST', self::CONNECTION + [
             'backup_report_email' => 'reports@example.test',
             'change_alert_email' => 'changes@example.test',
+            'weekly_integrity' => '1',
             'backups_per_device' => '7',
         ]));
         $settings = (new PluginSettings())->all();
+        self::assertTrue($settings['weekly_integrity']);
         self::assertSame(PluginDb::migrationVersion(), $settings['database_migrations']);
         self::assertSame('reports@example.test', $settings['backup_report_email']);
         self::assertSame('changes@example.test', $settings['change_alert_email']);

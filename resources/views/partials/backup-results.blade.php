@@ -1,6 +1,8 @@
 @php
     $showRun = $showRun ?? true;
+    $bulk = !$showDevice && isset($device) && \Illuminate\Support\Facades\Route::has('device-backups.backups.bulk');
     $columns = array_filter([
+        'select' => $bulk ? 'Select' : null,
         'device' => $showDevice ? 'Device' : null,
         'run' => $showRun ? 'Run' : null,
         'started' => 'Run started',
@@ -11,6 +13,9 @@
     ]);
 @endphp
 
+@if ($bulk)
+    @include('device-backups::partials.bulk-archives')
+@endif
 <div class="table-responsive">
     <table class="table table-striped">
         <thead>
@@ -48,6 +53,14 @@
         <tbody>
             @forelse ($results as $result)
                 <tr>
+                    @if ($bulk)
+                        <td>
+                            @if ($result->status === 'success' && $result->sha256 && $result->archive_bytes > 0)
+                                <label><input type="checkbox" form="bulk-archives" name="archives[]" value="{{ $result->id }}">
+                                    #{{ $result->id }}</label>
+                            @endif
+                        </td>
+                    @endif
                     @if ($showDevice)
                         <td><a
                                 href="{{ route('device-backups.backups.history', ['device' => $result->device_id]) }}">{{ $result->hostname }}</a>
@@ -78,6 +91,17 @@
                     </td>
                     <td>
                         @if ($result->status === 'success' && $result->sha256 && $result->archive_bytes > 0)
+                            @if (isset($result->integrity_requested_at))
+                                <div class="text-info">Check queued</div>
+                            @endif
+                            @if (isset($result->integrity_checked_at))
+                                <div class="{{ $result->integrity_passed ? 'text-success' : 'text-danger' }}">
+                                    <strong>{{ $result->integrity_passed ? 'Checksum passed' : 'Checksum failed' }}</strong>
+                                    <br>{{ \DRP\DeviceBackups\Helper::localTime($result->integrity_checked_at) }}
+                                </div>
+                            @elseif ($bulk && !isset($result->integrity_requested_at))
+                                <div class="text-muted">Unchecked</div>
+                            @endif
                             <a href="{{ route('device-backups.backups.download', ['device' => $result->device_id, 'backup' => $result->id]) }}"
                                 class="btn btn-info mr-3" title="Download Backup" aria-label="Download Backup">
                                 <i class="fa fa-download" aria-hidden="true"></i>

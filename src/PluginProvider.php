@@ -29,6 +29,7 @@ use DRP\DeviceBackups\Console\ConfigureBackup;
 use DRP\DeviceBackups\Console\ExportBackup;
 use DRP\DeviceBackups\Console\ProcessManualBackups;
 use DRP\DeviceBackups\Console\RunBackups;
+use DRP\DeviceBackups\Console\VerifyBackups;
 use DRP\DeviceBackups\Hooks\DeviceOverview;
 use DRP\DeviceBackups\Hooks\Menu;
 use DRP\DeviceBackups\Hooks\Page;
@@ -74,6 +75,7 @@ class PluginProvider extends ServiceProvider {
             PLUGIN_NAME . '.backups.upload',
             PLUGIN_NAME . '.backups.storage',
             PLUGIN_NAME . '.backups.manage',
+            PLUGIN_NAME . '.backups.bulk',
             PLUGIN_NAME . '.backups.weekly-report',
             PLUGIN_NAME . '.debug-settings',
             PLUGIN_NAME . '.debug-download',
@@ -124,7 +126,7 @@ class PluginProvider extends ServiceProvider {
             }
 
             if ($this->app->runningInConsole()) {
-                $this->commands([ConfigureBackup::class, ExportBackup::class, ProcessManualBackups::class, RunBackups::class]);
+                $this->commands([ConfigureBackup::class, ExportBackup::class, ProcessManualBackups::class, RunBackups::class, VerifyBackups::class]);
 
                 if ($pluginManager->pluginEnabled($pluginName)) {
                     $this->app->booted(function () {
@@ -142,6 +144,8 @@ class PluginProvider extends ServiceProvider {
                         }
 
                         $this->app->make(Schedule::class)->command(ProcessManualBackups::class)->everyMinute();
+                        $this->app->make(Schedule::class)->command('device-backups:verify', ['--scheduled'])
+                            ->everyMinute()->withoutOverlapping()->runInBackground();
                     });
                 }
             }

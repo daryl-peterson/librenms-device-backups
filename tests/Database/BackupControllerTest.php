@@ -16,6 +16,46 @@ use Illuminate\Support\Facades\Schema;
 use ZipArchive;
 
 final class BackupControllerTest extends PluginTestCase {
+    public function testBulkActionsAreDeviceScopedAtomicAndAudited(): void {
+        $device = $this->device(['hostname' => 'edge.example.test']);
+        $id = $device->getKey();
+        [$first] = $this->storedArchive($device);
+        [$second] = $this->storedArchive($device);
+        [$foreign] = $this->storedArchive($this->device(['hostname' => 'other.example.test']));
+        $controller = new BackupController();
+        $store = new BackupStore();
+        $bulk = fn($action, $archives, $extra = []) => $controller->bulk(
+            $this->request('/', 'POST', compact('action', 'archives') + $extra), $device
+        );
+        $both = [$first, $second];
+        $bulk('add-tags', [$first], ['tags' => 'core']);
+        $bulk('add-tags', $both, ['tags' => 'upgrade, ticket']);
+        $bulk('remove-tags', $both, ['tags' => 'upgrade']);
+        self::assertSame('core,ticket', $store->findDownload($id, $first)->archive_tags);
+        self::assertSame('ticket', $store->findDownload($id, $second)->archive_tags);
+        $bulk('protect', [$first, $foreign]);
+        self::assertFalse((bool) $store->findDownload($id, $first)->archive_protected);
+        $bulk('delete', $both);
+        self::assertNotNull($store->findDownload($id, $first));
+        $bulk('protect', [$second]);
+        $audit = $store->auditLog($id)->items();
+        $bulk('delete', $both, ['confirm' => 'DELETE']);
+        self::assertSame($audit[0]->id, $store->auditLog($id)->items()[0]->id);
+        self::assertNotNull($store->findDownload($id, $first));
+        self::assertGreaterThan(0, DB::table('device_backup_chunks')->where('result_id', $first)->count());
+        $bulk('unprotect', $both);
+        $store->manageArchive($this->user, $id, $second, 'baseline');
+        $bulk('delete', $both, ['confirm' => 'DELETE']);
+        self::assertNotNull($store->findDownload($id, $first));
+        $bulk('verify', $both);
+        self::assertSame(2, $store->storageByDevice()->sum('queued_count'));
+        $store->manageArchive($this->user, $id, $second, 'clear-baseline');
+        $bulk('delete', $both, ['confirm' => 'DELETE']);
+        self::assertNull($store->findDownload($id, $first));
+        self::assertNull($store->findDownload($id, $second));
+        self::assertSame('Archive deleted', $store->auditLog($id)->items()[0]->action);
+    }
+
     public function testStatusFiltersTheResultsAndShowsRunCounts(): void {
         $store = new BackupStore();
         $run = $store->start();
@@ -128,6 +168,8 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertStringContainsString('Known-good baseline', $html);
         self::assertStringContainsString('Approved &lt;change&gt;', $html);
         self::assertStringContainsString('Compare selected', $html);
+        self::assertStringContainsString('form="bulk-archives"', $html);
+        self::assertStringContainsString('Check integrity', $html);
         self::assertStringContainsString('network-admin (#1)', $html);
         self::assertStringContainsString('Notes added', $html);
 

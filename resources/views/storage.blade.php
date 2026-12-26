@@ -36,6 +36,14 @@
             </div>
             <p>{{ number_format($percent, 1) }}% of archive storage is protected.</p>
         @endif
+        <h4>Archive integrity</h4>
+        <p class="{{ $failed ? 'alert alert-danger' : '' }}">
+            <strong>{{ number_format($failed) }} failed</strong> · {{ number_format($checked - $failed) }} passed ·
+            {{ number_format($archives - $checked) }} unchecked · {{ number_format($queued) }} queued
+        </p>
+        @if ($failed)
+            <p>Open the affected device’s history to review failed checks. Verify another copy before relying on these archives.</p>
+        @endif
         <h4>Usage by device</h4>
         <form method="get" class="form-inline" action="{{ route('device-backups.backups.storage') }}">
             <label for="storage-search">Hostname or device ID</label>
@@ -55,6 +63,7 @@
                         <th scope="col">Share of total</th>
                         <th scope="col">Protected</th>
                         <th scope="col">Baseline</th>
+                        <th scope="col">Integrity</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -72,9 +81,18 @@
                             </td>
                             <td>{{ $size($row->protected_bytes) }} ({{ $row->protected_count }})</td>
                             <td>{{ $row->baselines ? 'Yes' : '—' }}</td>
+                            <td>
+                                @if ($row->failed_count)
+                                    <strong class="text-danger">{{ $row->failed_count }} failed</strong> ·
+                                @endif
+                                {{ $row->checked_count }}/{{ $row->archives }} checked
+                                @if ($row->queued_count)
+                                    · {{ $row->queued_count }} queued
+                                @endif
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="6">{{ $search === '' ? 'No retained archives yet.' : 'No matching devices.' }}</td></tr>
+                        <tr><td colspan="7">{{ $search === '' ? 'No retained archives yet.' : 'No matching devices.' }}</td></tr>
                     @endforelse
                 </tbody>
             </table>

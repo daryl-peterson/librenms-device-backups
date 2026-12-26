@@ -182,6 +182,51 @@ final class BackupController extends Controller {
         );
     }
 
+    public function bulk(Request $request, Device $device): RedirectResponse {
+        $store = $this->store();
+        Gate::authorize('view', $device);
+        $id = (int) $device->getKey();
+        $redirect = redirect()->route('device-backups.backups.history', [
+            'device' => $id, 'page' => max(1, $request->integer('page', 1)),
+        ]);
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'archives' => 'required|array|min:1|max:25',
+            'archives.*' => 'required|integer|min:1|distinct',
+            'action' => 'required|string|in:verify,add-tags,remove-tags,protect,unprotect,delete',
+            'tags' => 'required_if:action,add-tags,remove-tags|nullable|string|max:255',
+            'confirm' => 'exclude_unless:action,delete|required|string|in:DELETE',
+        ], [
+            'archives.required' => 'Select at least one archive.',
+            'confirm.required' => 'Type DELETE to confirm permanent deletion.',
+            'confirm.in' => 'Type DELETE to confirm permanent deletion.',
+        ]);
+        if ($validator->fails()) {
+            return $redirect->with('error', $validator->errors()->first());
+        }
+
+        $data = $validator->validated();
+        $tags = $data['tags'] ?? null;
+        if (in_array($data['action'], ['add-tags', 'remove-tags'], true) && trim($tags ?? '', " ,\t\r\n") === '') {
+            return $redirect->with('error', 'Enter at least one tag.');
+        }
+        try {
+            $store->manageSelection(Auth::user(), $id, $data['archives'], $data['action'], $tags);
+        } catch (BackupFailure $e) {
+            return $redirect->with('error', $e->getMessage() . ' No changes were made.');
+        } catch (QueryException) {
+            return $this->backupDatabaseSettings();
+        }
+
+        $message = match ($data['action']) {
+            'verify' => 'Integrity checks queued. Refresh after the scheduler runs.',
+            'delete' => 'Archives permanently deleted. Attempt history retained.',
+            'protect' => 'Protection enabled.',
+            'unprotect' => 'Separate protection removed. Baselines remain protected.',
+            default => 'Tags updated.',
+        };
+        return $redirect->with('success', $message . ' Selected archives: ' . count($data['archives']));
+    }
+
     public function manageArchive(Request $request, Device $device, int $backup): RedirectResponse {
         $store = $this->store();
         Gate::authorize('view', $device);
@@ -410,6 +455,9 @@ final class BackupController extends Controller {
             'protectedBytes' => $usage->sum('protected_bytes'),
             'protectedCount' => $usage->sum('protected_count'),
             'baselines' => $usage->sum('baselines'),
+            'checked' => $usage->sum('checked_count'),
+            'queued' => $usage->sum('queued_count'),
+            'failed' => $usage->sum('failed_count'),
         ]);
     }
 

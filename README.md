@@ -123,6 +123,18 @@ Set **Settings → Configuration Change Alert Email** and save to enable alerts 
 
 Open **Storage** to see retained encrypted ZIP sizes, protected copies and unprotected copies. Baselines count toward protected storage once, even when explicitly protected. Search by hostname or device ID and select a device to manage its backups. Totals cover all devices regardless of search and exclude database overhead.
 
+### Integrity checks
+
+Run **Settings → Run Migrations** after upgrading. In **Backup History**, select one or more stored archives and apply **Check integrity**. The LibreNMS scheduler processes up to ten archives per minute, prioritizing requests. Refresh the page to see the most recent check time and result. Enable **Check backup integrity weekly** in Settings to also check unverified archives and recheck copies after seven days. Large collections may take longer. This option is off by default.
+
+**Storage** shows passed, failed, unchecked and queued counts. Queued checks can overlap the other counts. A check streams stored chunks in order and compares their total size and SHA-256 digest with the values recorded at capture. It does not test decryption, restore a configuration or modify the archive. If a check fails, verify another copy, investigate database storage and collect a fresh backup. If the latest archive failed verification, the next successful capture stores a fresh copy even when the configuration is unchanged. Protected archives and baselines remain in place. The audit log records requests, manual results, failures and recovery.
+
+To run checks immediately from the LibreNMS directory, use `./lnms device-backups:verify` for all retained archives or `./lnms device-backups:verify --device=12` for one device. The command exits unsuccessfully if any check fails.
+
+### Bulk management
+
+Use the checkboxes in **Backup History** for one device. Select all applies only to the current page (up to 25 archives). Add or remove comma-separated tags, enable or remove protection, queue checks or permanently delete the selection. Tag changes preserve unrelated labels. Type `DELETE` to confirm bulk deletion. A protected copy, known-good baseline or unavailable archive cancels the entire deletion. Changes and audit entries commit together. Removing separate protection never clears baseline status.
+
 ### Archive management
 
 Open **Backup History → View audit log** to review changes for a device, newest first. Each entry shows the time, archive ID, action, and the LibreNMS username and user ID at the time of the change. Tag edits include the old and new tags. Baseline replacements identify both archives. Note events record additions, edits and removals without copying the text. Automatic retention and duplicate removal appear as **System**. Entries survive archive deletion. Logging starts when you apply the migration and covers successful changes only.

@@ -219,6 +219,7 @@ class PluginController extends Controller {
             'password' => ['nullable', 'string'],
         ];
         if ($save) {
+            $rules['weekly_integrity'] = ['sometimes', 'boolean'];
             $rules['change_alert_email'] = ['nullable', 'email:filter', 'max:254'];
             $rules['backup_report_email'] = ['nullable', 'email', 'max:254'];
             $rules['backups_per_device'] = ['sometimes', 'required', 'integer', 'min:0'];
@@ -356,7 +357,7 @@ class PluginController extends Controller {
 
         $redirect = redirect()->route("$plugin.settings")->with($status, $message);
         if (!$save || $status === 'error') {
-            $fields = ['database', 'host', 'port', 'username', 'change_alert_email', 'backup_report_email', 'backups_per_device'];
+            $fields = ['database', 'host', 'port', 'username', 'weekly_integrity', 'change_alert_email', 'backup_report_email', 'backups_per_device'];
             $redirect->withInput(array_filter($request->only($fields), 'is_scalar'));
         }
 

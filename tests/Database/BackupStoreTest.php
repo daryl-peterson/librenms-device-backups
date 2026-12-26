@@ -266,6 +266,22 @@ final class BackupStoreTest extends DatabaseTestCase {
         ]];
     }
 
+    public function testFailedChecksAllowFreshIdenticalCaptureWithoutChangeAlert(): void {
+        $store = new BackupStore();
+        $first = $this->capture($store, 'hostname edge');
+        $row = $store->findDownload(12, $first['id']);
+        $actor = new \Illuminate\Auth\GenericUser(['id' => 42, 'username' => 'admin']);
+        $store->manageArchive($actor, 12, $row->id, 'baseline');
+        DB::table('device_backup_chunks')->where('result_id', $row->id)->delete();
+        self::assertFalse($store->verifyStoredArchive($row));
+        $fresh = $this->capture($store, 'hostname edge', 1, 12, 'fixture-password');
+        self::assertSame('success', $fresh['status']);
+        self::assertArrayNotHasKey('change', $fresh);
+        self::assertTrue($store->verifyStoredArchive($store->findDownload(12, $fresh['id'])));
+        self::assertSame(12, $store->findDownload(12, $row->id)->baseline_device_id);
+        self::assertSame('unchanged', $this->capture($store, 'hostname edge')['status']);
+    }
+
     public function testAlertComparesBeforeRetentionAndSkipsNoise(): void {
         $store = new BackupStore();
         $capture = fn($text) => $this->capture($store, $text, 1, 12, 'fixture-password');

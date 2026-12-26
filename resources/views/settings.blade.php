@@ -71,6 +71,15 @@
             </div>
 
             <div class="form-group">
+                <input type="hidden" name="weekly_integrity" value="0">
+                <label><input type="checkbox" name="weekly_integrity" value="1"
+                    @checked(old('weekly_integrity', $plugin->settings['weekly_integrity'] ?? false))>
+                    Check backup integrity weekly</label>
+                <p class="help-block">Read retained archives in batches and verify their size and SHA-256 checksum.
+                    Review failures under Storage. This adds database read traffic.</p>
+            </div>
+
+            <div class="form-group">
                 <label for="backups_per_device">Backups to Keep per Device</label>
                 <input type="number" class="form-control" id="backups_per_device" name="backups_per_device"
                     min="0" step="1" required value="{{ old('backups_per_device', $plugin->settings['backups_per_device'] ?? 0) }}"

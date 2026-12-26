@@ -84,6 +84,35 @@ final class BackupCommandsTest extends PluginTestCase {
         $this->assertCommand(RunBackups::class, $input + ['--check' => true], Command::SUCCESS, '1 device(s) enrolled');
     }
 
+    public function testIntegrityQueueWeeklyChecksCorruptionAndRecovery(): void {
+        $command = \DRP\DeviceBackups\Console\VerifyBackups::class;
+        $device = $this->device();
+        [$id] = $this->storedArchive($device);
+        $scheduled = ['--scheduled' => true];
+        $store = new \DRP\DeviceBackups\Backup\BackupStore();
+        $this->assertCommand($command, $scheduled, Command::SUCCESS, '');
+        $store->manageArchive($this->user, $device->getKey(), $id, 'verify');
+        $this->assertCommand($command, $scheduled, Command::SUCCESS, 'Checked 1 archives. Failed: 0');
+        $row = $store->findDownload($device->getKey(), $id);
+        self::assertTrue((bool) $row->integrity_passed);
+        self::assertNull($row->integrity_requested_at);
+        self::assertNotNull($row->integrity_checked_at);
+        $chunks = DB::table('device_backup_chunks')->where('result_id', $id);
+        $payload = $chunks->value('payload');
+        $chunks->update(['payload' => str_repeat('X', strlen($payload))]);
+        $this->plugin(['weekly_integrity' => true] + \DRP\DeviceBackups\PluginData::getSettings());
+        $this->assertCommand($command, $scheduled, Command::SUCCESS, '');
+        DB::table('device_backup_results')->where('id', $id)->update(['integrity_checked_at' => now('UTC')->subDays(8)]);
+        $this->assertCommand($command, $scheduled, Command::FAILURE, "archive #$id");
+        self::assertSame(1, $store->storageByDevice()->sum('failed_count'));
+        self::assertSame('Integrity check failed', $store->auditLog($device->getKey())->items()[0]->action);
+        $chunks->update(['payload' => $payload]);
+        $this->assertCommand($command, ['--device' => $device->getKey()], Command::SUCCESS, 'Checked 1 archives. Failed: 0');
+        self::assertSame(0, $store->storageByDevice()->sum('failed_count'));
+        self::assertSame('Integrity check passed', $store->auditLog($device->getKey())->items()[0]->action);
+        $this->assertCommand($command, ['--device' => '0'], Command::FAILURE, 'positive device ID');
+    }
+
     public function testExportValidatesTheIdAndProtectsExistingFiles(): void {
         [$id, $source] = $this->storedArchive($this->device());
         $path = $this->path('export.zip');

@@ -110,7 +110,9 @@ final class BackupStore {
             $programming = ($result['profile'] ?? null) === Web600Collector::PROGRAMMING_PROFILE;
             if ($archive !== null && $result['status'] === 'success' && $fingerprint !== null) {
                 $latest = $this->storedArchives($device, $programming)->orderByDesc('id')->lockForUpdate()->first();
-                if ($latest !== null && $latest->content_sha256 === $fingerprint) {
+                // Never rely on a failed copy to suppress storage of a fresh capture.
+                $sameContent = $latest !== null && $latest->content_sha256 === $fingerprint;
+                if ($sameContent && ($latest->integrity_passed === null || $latest->integrity_passed)) {
                     $result['status'] = 'unchanged';
                     $result['sha256'] = null;
                     $result['archive_bytes'] = null;
@@ -123,7 +125,7 @@ final class BackupStore {
                 $this->storeArchive($id, $archive, $result);
                 if ($result['status'] === 'success' && $fingerprint !== null) {
                     // Compare while both archives still exist, even with retention set to one.
-                    if ($comparisonPassword !== null && $latest !== null) {
+                    if ($comparisonPassword !== null && $latest !== null && !$sameContent) {
                         $change = ChangeAlerts::inspect($this, $latest, (object) (['id' => $id] + $result), $comparisonPassword);
                     }
                     // A return to an older configuration is a change. Keep its newest copy.
@@ -204,7 +206,7 @@ final class BackupStore {
             $this->db->table('device_backup_audit')->insert($events->values()->all());
             $this->db->table('device_backup_chunks')->whereIn('result_id', $batch)->delete();
             $this->db->table('device_backup_results')->whereIn('id', $batch)
-                ->update(['sha256' => null, 'archive_bytes' => null]);
+                ->update(['sha256' => null, 'archive_bytes' => null, 'integrity_requested_at' => null]);
         }
     }
 
@@ -223,6 +225,21 @@ final class BackupStore {
         return $this->db->table('device_backup_audit')->where('device_id', $device)
             ->orderByDesc('id')->simplePaginate(20, ['*'], 'audit_page')
             ->withQueryString()->fragment('backup-audit');
+    }
+
+    /** Apply all changes together, including the audit records. */
+    public function manageSelection(Authenticatable $actor, int $device, array $ids, string $action, ?string $tags): void {
+        if (!$ids || count($ids) > 25 || !in_array($action, ['verify', 'protect', 'unprotect', 'add-tags', 'remove-tags', 'delete'], true)) {
+            throw new BackupFailure('Choose an action and up to 25 archives.');
+        }
+        sort($ids, SORT_NUMERIC);
+        $this->db->transaction(function () use ($actor, $device, $ids, $action, $tags): void {
+            foreach ($ids as $id) {
+                if (!$this->manageArchive($actor, $device, (int) $id, $action, $tags)) {
+                    throw new BackupFailure("Archive #$id is unavailable or protected from deletion.");
+                }
+            }
+        }, 3);
     }
 
     public function manageArchive(
@@ -271,10 +288,28 @@ final class BackupStore {
                     $event = 'Baseline cleared';
                     $query->update(['baseline_device_id' => null]);
                     break;
+                case 'verify':
+                    if ($row->integrity_requested_at !== null) {
+                        return true;
+                    }
+                    $query->update(['integrity_requested_at' => now('UTC')]);
+                    $event = 'Integrity check requested';
+                    break;
+                case 'add-tags':
+                case 'remove-tags':
                 case 'tags':
                     $labels = array_map('trim', explode(',', $tags ?? ''));
                     $labels = array_unique(array_filter($labels, 'strlen'));
+                    $existing = $row->archive_tags === null ? [] : explode(',', $row->archive_tags);
+                    if ($action === 'add-tags') {
+                        $labels = array_unique(array_merge($existing, $labels));
+                    } elseif ($action === 'remove-tags') {
+                        $labels = array_diff($existing, $labels);
+                    }
                     $tags = $labels ? implode(',', $labels) : null;
+                    if (mb_strlen($tags ?? '') > 255) {
+                        throw new BackupFailure("Archive #$id would exceed the 255-character tag limit.");
+                    }
                     if ($row->archive_tags === $tags) {
                         return true;
                     }
@@ -416,6 +451,56 @@ final class BackupStore {
             : $query->where('results.id', $id)->first();
     }
 
+    /** Scheduled passes prioritize user requests and bound work per minute. */
+    public function integrityCandidates(?int $device, bool $scheduled, bool $weekly): iterable {
+        $query = $this->db->table('device_backup_results')
+            ->select('id', 'device_id', 'archive_bytes', 'sha256')
+            ->where('status', 'success')->whereNotNull('sha256')->where('archive_bytes', '>', 0)
+            ->when($device !== null, fn(Builder $query) => $query->where('device_id', $device));
+        if (!$scheduled) {
+            return $query->lazyById(100);
+        }
+
+        return $query->where(function (Builder $query) use ($weekly): void {
+            $query->whereNotNull('integrity_requested_at');
+            if ($weekly) {
+                $query->orWhereNull('integrity_checked_at')
+                    ->orWhere('integrity_checked_at', '<=', now('UTC')->subWeek());
+            }
+        })->orderByRaw('CASE WHEN integrity_requested_at IS NULL THEN 1 ELSE 0 END')
+            ->orderBy('integrity_requested_at')->orderBy('integrity_checked_at')->orderBy('id')->limit(10)->get();
+    }
+
+    public function verifyStoredArchive(object $archive): ?bool {
+        try {
+            $this->readArchive($archive, null);
+            $passed = true;
+        } catch (BackupFailure) {
+            $passed = false;
+        }
+
+        // Avoid holding locks during the read. Ignore a copy removed by concurrent retention.
+        return $this->db->transaction(function () use ($archive, $passed): ?bool {
+            $query = $this->db->table('device_backup_results')->where('id', $archive->id)
+                ->where('device_id', $archive->device_id)->where('sha256', $archive->sha256)
+                ->where('archive_bytes', $archive->archive_bytes);
+            $row = (clone $query)->lockForUpdate()->first();
+            if (!$row) {
+                return null;
+            }
+            $query->update([
+                'integrity_requested_at' => null,
+                'integrity_checked_at' => now('UTC'),
+                'integrity_passed' => $passed,
+            ]);
+            if ($row->integrity_requested_at !== null || !$passed || (string) $row->integrity_passed === '0') {
+                $event = $passed ? 'Integrity check passed' : 'Integrity check failed';
+                $this->db->table('device_backup_audit')->insert($this->auditEvent($row->device_id, $row->id, $event, null));
+            }
+            return $passed;
+        }, 3);
+    }
+
     public function storageByDevice(): Collection {
         $protected = 'archive_protected = 1 OR baseline_device_id IS NOT NULL';
         $usage = $this->db->table('device_backup_results')
@@ -424,7 +509,9 @@ final class BackupStore {
             ->selectRaw('device_id, MAX(id) AS newest, COUNT(*) AS archives, SUM(archive_bytes) AS bytes')
             ->selectRaw("SUM(CASE WHEN $protected THEN 1 ELSE 0 END) AS protected_count")
             ->selectRaw("SUM(CASE WHEN $protected THEN archive_bytes ELSE 0 END) AS protected_bytes")
-            ->selectRaw('COUNT(baseline_device_id) AS baselines');
+            ->selectRaw('COUNT(baseline_device_id) AS baselines')
+            ->selectRaw('COUNT(integrity_checked_at) AS checked_count, COUNT(integrity_requested_at) AS queued_count')
+            ->selectRaw('SUM(CASE WHEN integrity_passed = 0 THEN 1 ELSE 0 END) AS failed_count');
 
         return $this->db->query()->fromSub($usage, 'usage_totals')
             ->join('device_backup_results as latest', 'latest.id', '=', 'usage_totals.newest')
@@ -562,11 +649,15 @@ final class BackupStore {
      * @since 0.0.1
      */
     public function copyVerifiedArchive(object $result, $stream): void {
+        $this->readArchive($result, $stream);
+    }
+
+    private function readArchive(object $result, $stream): void {
         $hash = hash_init('sha256');
         $size = 0;
         $chunks = $this->db->table('device_backup_chunks')->where('result_id', $result->id)->lazyById(20, 'sequence');
         foreach ($chunks as $chunk) {
-            if (fwrite($stream, $chunk->payload) !== strlen($chunk->payload)) {
+            if ($stream !== null && fwrite($stream, $chunk->payload) !== strlen($chunk->payload)) {
                 throw new BackupFailure('Could not write the backup export.');
             }
             hash_update($hash, $chunk->payload);

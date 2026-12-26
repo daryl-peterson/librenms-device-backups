@@ -67,6 +67,7 @@ Route::middleware(['web', 'auth'])->prefix("plugin/$plugin/backups")->name("$plu
     Route::post('/devices/{device}/upload', [BackupController::class, 'upload'])->whereNumber('device')->name('upload');
     Route::get('/devices/{device}/latest', [BackupController::class, 'latest'])->whereNumber('device')->name('latest');
     Route::get('/devices/{device}/compare', [BackupController::class, 'compare'])->whereNumber('device')->name('compare');
+    Route::post('/devices/{device}/archives', [BackupController::class, 'bulk'])->whereNumber('device')->name('bulk');
     Route::post('/devices/{device}/archives/{backup}', [BackupController::class, 'manageArchive'])
         ->whereNumber(['device', 'backup'])->name('manage');
     Route::get('/devices/{device}/download/{backup}', [BackupController::class, 'download'])

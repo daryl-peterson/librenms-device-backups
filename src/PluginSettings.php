@@ -131,6 +131,10 @@ class PluginSettings {
             }
             unset($settings['password']);
 
+            if (array_key_exists('weekly_integrity', $formSettings)) {
+                $settings['weekly_integrity'] = (bool) $formSettings['weekly_integrity'];
+            }
+
             if (array_key_exists('change_alert_email', $formSettings)) {
                 $settings['change_alert_email'] = $formSettings['change_alert_email'];
             }
