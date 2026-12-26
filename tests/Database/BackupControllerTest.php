@@ -170,6 +170,13 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertStringContainsString('Compare selected', $html);
         self::assertStringContainsString('form="bulk-archives"', $html);
         self::assertStringContainsString('Check integrity', $html);
+        self::assertStringContainsString('fa fa-search', $html);
+        self::assertStringContainsString('title="Queue an integrity check for archive #' . $first . '"', $html);
+        self::assertStringContainsString('title="Download encrypted ZIP for archive #' . $first . '"', $html);
+        self::assertStringContainsString('title="Manage archive #' . $first . '"', $html);
+        self::assertStringContainsString('aria-controls="archive-editor-' . $first . '"', $html);
+        self::assertMatchesRegularExpression('/<tr id="archive-editor-' . $first . '" hidden>\s*<td colspan="7">/', $html);
+        self::assertStringContainsString('Manage archive #' . $first, $html);
         self::assertStringContainsString('network-admin (#1)', $html);
         self::assertStringContainsString('Notes added', $html);
 

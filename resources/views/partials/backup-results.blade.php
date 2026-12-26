@@ -1,6 +1,7 @@
 @php
     $showRun = $showRun ?? true;
     $bulk = !$showDevice && isset($device) && \Illuminate\Support\Facades\Route::has('device-backups.backups.bulk');
+    $canManage = !$showDevice && isset($device) && \Illuminate\Support\Facades\Route::has('device-backups.backups.manage');
     $columns = array_filter([
         'select' => $bulk ? 'Select' : null,
         'device' => $showDevice ? 'Device' : null,
@@ -52,10 +53,14 @@
         </thead>
         <tbody>
             @forelse ($results as $result)
+                @php
+                    $available = $result->status === 'success' && $result->sha256 && $result->archive_bytes > 0;
+                    $editor = $canManage && $available && isset($result->archive_protected);
+                @endphp
                 <tr>
                     @if ($bulk)
                         <td>
-                            @if ($result->status === 'success' && $result->sha256 && $result->archive_bytes > 0)
+                            @if ($available)
                                 <label><input type="checkbox" form="bulk-archives" name="archives[]" value="{{ $result->id }}">
                                     #{{ $result->id }}</label>
                             @endif
@@ -90,7 +95,7 @@
                         @endif
                     </td>
                     <td>
-                        @if ($result->status === 'success' && $result->sha256 && $result->archive_bytes > 0)
+                        @if ($available)
                             @if (isset($result->integrity_requested_at))
                                 <div class="text-info">Check queued</div>
                             @endif
@@ -100,20 +105,42 @@
                                     <br>{{ \DRP\DeviceBackups\Helper::localTime($result->integrity_checked_at) }}
                                 </div>
                             @elseif ($bulk && !isset($result->integrity_requested_at))
-                                <div class="text-muted">Unchecked</div>
+                                <form method="post" style="display: inline-block; vertical-align: middle; margin: 0"
+                                    action="{{ route('device-backups.backups.bulk', ['device' => $deviceId]) }}">
+                                    @csrf
+                                    <input type="hidden" name="archives[]" value="{{ $result->id }}">
+                                    <input type="hidden" name="page" value="{{ $results->currentPage() }}">
+                                    <button type="submit" class="btn btn-default" name="action" value="verify"
+                                        title="Queue an integrity check for archive #{{ $result->id }}"
+                                        aria-label="Queue an integrity check for archive #{{ $result->id }}">
+                                        <i class="fa fa-search" aria-hidden="true"></i>
+                                    </button>
+                                </form>
                             @endif
                             <a href="{{ route('device-backups.backups.download', ['device' => $result->device_id, 'backup' => $result->id]) }}"
-                                class="btn btn-info mr-3" title="Download Backup" aria-label="Download Backup">
+                                class="btn btn-info" title="Download encrypted ZIP for archive #{{ $result->id }}"
+                                aria-label="Download encrypted ZIP for archive #{{ $result->id }}">
                                 <i class="fa fa-download" aria-hidden="true"></i>
                             </a>
-                            @if (!$showDevice && isset($device) && isset($result->archive_protected) && \Illuminate\Support\Facades\Route::has('device-backups.backups.manage'))
-                                @include('device-backups::partials.manage-archive')
+                            @if ($editor)
+                                <button type="button" class="btn btn-primary" title="Manage archive #{{ $result->id }}"
+                                    aria-label="Manage archive #{{ $result->id }}" aria-expanded="false"
+                                    aria-controls="archive-editor-{{ $result->id }}" data-archive-toggle>
+                                    <i class="fa fa-cog" aria-hidden="true"></i>
+                                </button>
                             @endif
                         @else
                             —
                         @endif
                     </td>
                 </tr>
+                @if ($editor)
+                    <tr id="archive-editor-{{ $result->id }}" hidden>
+                        <td colspan="{{ count($columns) }}">
+                            @include('device-backups::partials.manage-archive')
+                        </td>
+                    </tr>
+                @endif
             @empty
                 <tr>
                     <td colspan="{{ count($columns) }}">No backup attempts found.</td>
@@ -123,3 +150,19 @@
     </table>
 </div>
 {{ $results->links('pagination::simple-bootstrap-3') }}
+
+@if ($canManage)
+    <script>
+        document.querySelectorAll('[data-archive-toggle]').forEach(button => {
+            const openLabel = button.title;
+            button.addEventListener('click', () => {
+                const row = document.getElementById(button.getAttribute('aria-controls'));
+                row.hidden = !row.hidden;
+                button.setAttribute('aria-expanded', String(!row.hidden));
+                button.title = row.hidden ? openLabel : 'Close archive settings';
+                button.setAttribute('aria-label', button.title);
+                button.classList.toggle('active', !row.hidden);
+            });
+        });
+    </script>
+@endif

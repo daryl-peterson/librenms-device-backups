@@ -1,39 +1,43 @@
 @php
     $manageUrl = route('device-backups.backups.manage', ['device' => $result->device_id, 'backup' => $result->id]);
 @endphp
-<details>
-    <summary style="cursor: pointer">Manage archive</summary>
-    <form method="post" action="{{ $manageUrl }}">
+<div style="padding: 8px">
+    <h4 style="margin-top: 0">Manage archive #{{ $result->id }}</h4>
+    <form id="save-tags-{{ $result->id }}" method="post" action="{{ $manageUrl }}">
         @csrf
         <label for="tags-{{ $result->id }}">Tags (comma-separated)</label>
         <input class="form-control" id="tags-{{ $result->id }}" name="tags" maxlength="255"
             value="{{ $result->archive_tags }}" placeholder="baseline, pre-upgrade">
-        <button class="btn btn-primary btn-sm" name="action" value="tags">Save tags</button>
     </form>
-    <form method="post" action="{{ $manageUrl }}">
-        @csrf
-        <button class="btn btn-default btn-sm" name="action" value="{{ $result->archive_protected ? 'unprotect' : 'protect' }}">
-            {{ $result->archive_protected ? 'Remove protection' : 'Protect archive' }}
-        </button>
-        <p class="help-block">Protect this archive independently of baseline status.</p>
-    </form>
-    <form method="post" action="{{ $manageUrl }}">
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+        <button form="save-tags-{{ $result->id }}" class="btn btn-primary btn-sm" name="action" value="tags">Save tags</button>
+        <form method="post" action="{{ $manageUrl }}">
+            @csrf
+            <button class="btn btn-default btn-sm" name="action" value="{{ $result->archive_protected ? 'unprotect' : 'protect' }}">
+                {{ $result->archive_protected ? 'Remove protection' : 'Protect archive' }}
+            </button>
+        </form>
+    </div>
+    <p class="help-block">Protect this archive independently of baseline status.</p>
+    <form id="save-notes-{{ $result->id }}" method="post" action="{{ $manageUrl }}">
         @csrf
         <label for="notes-{{ $result->id }}">Notes</label>
         <textarea class="form-control" rows="3" id="notes-{{ $result->id }}" name="notes" maxlength="2000">{{ $result->archive_notes }}</textarea>
-        <button class="btn btn-default btn-sm" name="action" value="notes">Save notes</button>
     </form>
-    <form method="post" action="{{ $manageUrl }}">
-        @csrf
-        @if ($result->baseline_device_id)
-            <button class="btn btn-default btn-sm" name="action" value="clear-baseline">Clear baseline</button>
-        @else
-            <button class="btn btn-default btn-sm" name="action" value="baseline">
-                {{ isset($baseline) ? 'Replace baseline #' . $baseline->id : 'Set known-good baseline' }}
-            </button>
-        @endif
-        <p class="help-block">The current baseline is always protected. Separate protection stays in effect after replacement.</p>
-    </form>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+        <button form="save-notes-{{ $result->id }}" class="btn btn-default btn-sm" name="action" value="notes">Save notes</button>
+        <form method="post" action="{{ $manageUrl }}">
+            @csrf
+            @if ($result->baseline_device_id)
+                <button class="btn btn-default btn-sm" name="action" value="clear-baseline">Clear baseline</button>
+            @else
+                <button class="btn btn-default btn-sm" name="action" value="baseline">
+                    {{ isset($baseline) ? 'Replace baseline #' . $baseline->id : 'Set known-good baseline' }}
+                </button>
+            @endif
+        </form>
+    </div>
+    <p class="help-block">The current baseline is always protected. Separate protection stays in effect after replacement.</p>
     @unless ($result->archive_protected || $result->baseline_device_id)
         <details>
             <summary class="text-danger" style="cursor: pointer">Delete archive…</summary>
@@ -46,4 +50,4 @@
             </form>
         </details>
     @endunless
-</details>
+</div>
