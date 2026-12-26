@@ -4,14 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Device Backups Setup Guide for LibreNMS</title>
-  <meta name="description" content="Install Device Backups for LibreNMS, set up encrypted archive storage, enroll SSH devices, and run or schedule configuration backups.">
+  <meta name="description" content="Set up Device Backups for LibreNMS, compare configurations, manage retention, and verify archive integrity.">
   <link rel="canonical" href="https://daryl-peterson.github.io/librenms-device-backups/guide.html">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Device Backups Setup Guide for LibreNMS">
-  <meta property="og:description" content="Install Device Backups for LibreNMS, set up encrypted archive storage, enroll SSH devices, and run or schedule configuration backups.">
+  <meta property="og:description" content="Set up Device Backups for LibreNMS, compare configurations, manage retention, and verify archive integrity.">
   <meta property="og:url" content="https://daryl-peterson.github.io/librenms-device-backups/guide.html">
-  <meta property="og:image" content="https://daryl-peterson.github.io/librenms-device-backups/screenshots/screen-shot-04.png">
-  <meta property="og:image:alt" content="Backup scheduling settings in the LibreNMS Device Backups plugin">
+  <meta property="og:image" content="https://daryl-peterson.github.io/librenms-device-backups/screenshots/backup-status.png">
+  <meta property="og:image:alt" content="Backup runs and attempts in LibreNMS">
   <style>
     :root { color-scheme: light; --ink: #172d35; --muted: #435b64; --dark: #102f39; --paper: #f5f8f7; --line: #cbdad6; --accent: #006252; }
     * { box-sizing: border-box; }
@@ -44,7 +44,7 @@
     p { margin-block: 0 1rem; }
     code { overflow-wrap: anywhere; }
     pre { overflow-x: auto; padding: 1rem; border-radius: .5rem; background: var(--dark); color: #f6fffc; margin-block: 0 1rem; }
-    figure { margin: 0; }
+    figure { margin: 1.5rem 0; }
     img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: .5rem; }
     figcaption, .muted { color: var(--muted); }
     figcaption { font-size: .9rem; margin-top: .5rem; }
@@ -66,25 +66,36 @@
   </header>
   <main class="wrap reading">
 <h1 id="device-backups-setup-guide">Device Backups setup guide</h1>
+<nav aria-label="Guide sections">
+  <a href="#installing">Install</a>
+  <a href="#run-and-monitor-backups">Run backups</a>
+  <a href="#backup-history">History</a>
+  <a href="#configuration-change-alerts">Alerts</a>
+  <a href="#storage">Storage</a>
+  <a href="#integrity-checks">Integrity</a>
+  <a href="#archive-management">Manage archives</a>
+  <a href="#download-and-restore">Restore</a>
+</nav>
+<!-- BEGIN README -->
 <h2 id="installing">Installing</h2>
+<p>Use PHP 8.4 or later with ZIP and AES-256 support, Phar, and zlib. Run these commands from the LibreNMS installation directory as the LibreNMS service user. Both examples track the development branch.</p>
 <h3 id="install-from-packagist">Install from Packagist</h3>
-<p>From the LibreNMS installation directory, run these commands as the LibreNMS service user. Use PHP 8.4 or later with ZIP and AES-256 support, Phar, and zlib.</p>
 <pre class="bash"><code>./lnms plugin:add daryl-peterson/librenms-device-backups dev-main
 ./lnms plugin:enable device-backups</code></pre>
 <h3 id="install-from-a-local-checkout">Install from a local checkout</h3>
-<p>Use PHP 8.4 or later with ZIP and AES-256 support, Phar, and zlib. Run the following commands from the LibreNMS installation directory as the LibreNMS service user.</p>
 <p>For a local checkout, register it as a Composer path repository and install the plugin. Replace the checkout path with your own.</p>
 <pre class="bash"><code>cd /opt/librenms
 ./scripts/composer_wrapper.php config --global repositories.librenms-device-backups \
   &#39;{&quot;type&quot;:&quot;path&quot;,&quot;url&quot;:&quot;/absolute/path/to/librenms-device-backups&quot;,&quot;options&quot;:{&quot;symlink&quot;:true}}&#39;
 ./lnms plugin:add daryl-peterson/librenms-device-backups dev-main
 ./lnms plugin:enable device-backups</code></pre>
-<p>During installation, Laravel's package discovery clears a route cache that is missing the <strong>Device Backups</strong> status route. If you pull route changes into a symlinked checkout, run <code>./lnms route:clear</code> and reload LibreNMS.</p>
+<p>During installation, Laravel's package discovery clears a route cache that is missing the <strong>Device Backups</strong> required routes. If you pull route changes into a symlinked checkout, run <code>./lnms route:clear</code> and reload LibreNMS.</p>
 <h2 id="configure-the-backup-database-and-archive-password">Configure the backup database and archive password</h2>
+<p><strong>Upgrading?</strong> Open <strong>Device Backups → Settings</strong> and run <strong>Run Migrations</strong> before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.</p>
 <ol type="1">
 <li>Open <strong>Device Backups → Settings</strong> and enter the credentials for the separate MySQL or MariaDB database. Click <strong>Test and Save Settings</strong>. The plugin saves the credentials after it verifies the connection.</li>
 <li>Click <strong>Run Migrations</strong> to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.</li>
-<li>Set <code>DEVICE_BACKUPS_ARCHIVE_PASSWORD</code> in LibreNMS's environment. Keep it with your recovery credentials. If you change it later, older ZIPs still need their original password.</li>
+<li>Set the <strong>ZIP Archive Password</strong> in <strong>Device Backups → Settings</strong>, or set <code>DEVICE_BACKUPS_ARCHIVE_PASSWORD</code> in LibreNMS's environment. Click <strong>Save ZIP Password</strong> to save the password. Save the field blank to use the environment value. Keep passwords with your recovery credentials. Existing ZIPs still need the password used to create them.</li>
 <li>Optionally enter a recipient under <strong>Device Backups → Settings → Backup Report Email</strong> and click <strong>Test and Save Settings</strong>. LibreNMS sends one email after each scheduled backup run. It identifies the run, shows the completed and failed counts, and lists each failed device with its error. Manual backup results are available in <strong>Status</strong>.</li>
 </ol>
 <p>Click <strong>Send Test Email</strong> to check delivery to the address currently in the field before saving it.</p>
@@ -98,6 +109,7 @@
 <li>Click <strong>Save SSH Settings</strong>, then <strong>Test Saved SSH Settings</strong>. The SSH Status page shows the last result and check time for each device. Manual tests and backup runs both update it.</li>
 </ol>
 <p>The plugin encrypts the saved SSH credentials. When editing an enrolled device, leave the password field blank to keep the saved password. <strong>Remove Enrollment</strong> stops future backups and keeps the device's stored archives.</p>
+<figure><a href="screenshots/ssh-status.png"><img src="screenshots/ssh-status.png" alt="Successful SSH connection with settings and test buttons" loading="lazy"></a><figcaption>Check the last SSH result or test the connection again.</figcaption></figure>
 <h2 id="choose-what-to-back-up-on-a-linux-server">Choose what to back up on a Linux server</h2>
 <p>In the device's <strong>SSH Settings</strong>, select <strong>Linux server (choose paths)</strong>. Under <strong>Server Backup Paths</strong>, fill in the <strong>Server</strong>, <strong>DNS</strong>, and <strong>DHCP</strong> lists you want backed up. Enter one absolute file or directory path per line. For example, one host might use <code>/etc/bind</code> and <code>/var/cache/bind</code> for DNS, while another uses <code>/etc/named.conf</code> and <code>/var/named</code>. For DHCP, include any configuration and lease files you need to restore. Include the target path when a selected file or folder is a symbolic link and you need its contents.</p>
 <p>Each filled list creates its own tarball inside the device's encrypted ZIP. With a direct DNS, DHCP, or Kea profile, a blank list uses the profile defaults and a filled list replaces them. The existing combined profiles use both lists and now produce separate DNS and DHCP tarballs. Save the settings and use <strong>Run Backup</strong> to verify the selected paths are readable by the SSH account.</p>
@@ -106,19 +118,24 @@
 <li><strong>Run one device.</strong> Click <strong>Run Backup</strong> on the device overview, in its backup history, or on <strong>By Device</strong>. The LibreNMS scheduler checks queued requests each minute, including when recurring backups are paused.</li>
 <li><strong>Run on a schedule.</strong> Open <strong>Device Backups → Schedule</strong>, select the days, time, and time zone, enable scheduled backups, and click <strong>Save Schedule</strong>. The page shows the next run. The schedule applies to all enrolled, enabled devices.</li>
 <li><strong>Check results.</strong> <strong>Status</strong> shows backup runs, success and failure counts, and report email status. Filter backup attempts by run or result. <strong>By Device</strong> shows each device's latest attempt and links to its history.</li>
+<li><strong>Keep distinct backups.</strong> Set <strong>Backups to Keep per Device</strong> to 30 to retain up to 30 unprotected archives per device, or 0 for no limit. An identical capture shows <strong>No change</strong> in <strong>Status</strong> and keeps the latest downloadable archive. If a device returns to an older configuration, the new copy replaces the older matching archive unless that copy is protected. Protected archives and the known-good baseline are outside the limit. Attempt history is retained. After upgrading, run migrations in <strong>Settings</strong> to enable change detection for new captures. Archives created before fingerprinting was introduced age out under the same retention rules.</li>
 </ul>
 <p>An existing <code>DEVICE_BACKUPS_SCHEDULED=true</code> setting supplies the Friday 6 p.m. America/Chicago schedule until you save a schedule in the web interface.</p>
+<p>To troubleshoot a backup, open <strong>Device Backups → Settings</strong> and click <strong>Enable Debug Logging</strong>. Run a backup for the affected device, then use <strong>Download Debug Log</strong> on the same page. The log includes a device ID, run ID, outcome, and stage timings for each attempt. It excludes credentials, SSH transcripts, and configuration output. The log starts fresh when it reaches 256 KiB. <strong>Disable Debug Logging</strong> stops logging new runs and keeps the current log available for download.</p>
+<p>For switch profiles that require a <strong>CLI Hostname</strong>, enter the hostname from the device prompt without the trailing <code>#</code> or <code>&gt;</code>. Hostname matching ignores letter case.</p>
+<figure><a href="screenshots/backup-status.png"><img src="screenshots/backup-status.png" alt="Backup runs and attempts with report email and change alert status" loading="lazy"></a><figcaption>Check the outcome of a run and filter individual backup attempts.</figcaption></figure>
+<figure><a href="screenshots/by-device.png"><img src="screenshots/by-device.png" alt="Device list with enrollment, latest attempt and action buttons" loading="lazy"></a><figcaption>Use the eye icon to open backup history for an enrolled device.</figcaption></figure>
 <h2 id="cli-commands">CLI commands</h2>
 <pre class="bash"><code>./lnms device-backups:configure DEVICE_ID
 ./lnms device-backups:run DEVICE_ID --check
 ./lnms device-backups:run DEVICE_ID
 ./lnms device-backups:process-requests --check
+./lnms device-backups:verify --device=DEVICE_ID
 ./lnms schedule:list</code></pre>
 <p>Use <code>--profile=PROFILE</code> with the configure command to select a server profile or override the detected device OS. For Linux servers, use <code>--profile=server</code> and repeat <code>--server-path</code>, <code>--dns-path</code>, or <code>--dhcp-path</code> for each path in the corresponding list. The service-specific profiles accept the path options for their services. Use <code>--disable</code> to remove enrollment. Omit the device ID from the run command to back up all enrolled, enabled devices.</p>
 <p>If the scheduler reports that <code>device-backups:process-requests</code> exited with code 1, check <strong>Device Backups → Status</strong> for a failed backup attempt. Run <code>./lnms device-backups:process-requests --check</code> to verify the queue schema and database read access without starting a backup.</p>
 <h2 id="supported-profiles">Supported profiles</h2>
-<div class="table-scroll" tabindex="0" role="region" aria-label="Supported backup profiles">
-<table>
+<div class="table-scroll"><table>
 <thead>
 <tr>
 <th>Platform</th>
@@ -145,7 +162,22 @@
 <tr>
 <td>pfSense</td>
 <td><code>pfsense</code></td>
-<td>Native XML configuration from <code>/conf/config.xml</code></td>
+<td>Native XML configuration from <code>/conf/config.xml</code> as <code>config.xml</code></td>
+</tr>
+<tr>
+<td>MikroTik routers and switches running RouterOS 6 or 7</td>
+<td><code>routeros</code></td>
+<td>Text configuration export as <code>routeros.rsc</code></td>
+</tr>
+<tr>
+<td>Netonix WISP Switch</td>
+<td><code>netonix</code></td>
+<td>Native switch backup as <code>netonix.NCFG</code></td>
+</tr>
+<tr>
+<td>Sensaphone WEB600</td>
+<td><code>sensaphone-web600</code></td>
+<td>Readable Modbus TCP configuration as <code>configuration.txt</code></td>
 </tr>
 <tr>
 <td>Ubiquiti airOS and classic airFiber</td>
@@ -168,16 +200,82 @@
 <td>Validated archive produced by the server helper</td>
 </tr>
 </tbody>
-</table>
-</div>
+</table></div>
 <p>Direct server profiles require an SSH account that can read the selected files. The helper profiles call the existing <code>/usr/local/sbin/netmonitor-dhcp-backup</code> or <code>/usr/local/sbin/netmonitor-kea-backup</code> with noninteractive sudo.</p>
+<p>For pfSense, select <strong>pfSense</strong> in the device's <strong>Backup Settings</strong> and use an SSH account that can read <code>/conf/config.xml</code>. The plugin uses its existing password-based SSH enrollment and verifies the XML before encrypting the archive. Extract <code>config.xml</code> from the ZIP to restore through <strong>Diagnostics → Backup &amp; Restore</strong> on pfSense. If the firewall uses key-only SSH, download its XML from that page and store it using <strong>Upload Backup</strong> instead. <a href="https://docs.netgate.com/pfsense/en/latest/config/xml-configuration-file.html">pfSense XML configuration</a> · <a href="https://docs.netgate.com/pfsense/en/latest/backup/restore.html">pfSense backup and restore</a></p>
+<p>Netonix backups require an SSH account that can enter the switch's <code>cmdline</code> shell and run <code>config_backup</code>. Extract <code>netonix.NCFG</code> from the encrypted ZIP and select it in the switch's <strong>Utilities → Restore</strong> page. The native file can contain credentials. Older plugin captures that contain only <code>config.json</code> remain available in backup history. <a href="https://forum.netonix.com/viewtopic.php?f=17&amp;t=1319">Netonix native backup format</a></p>
+<p>For MikroTik devices, enable SSH and use an account with SSH and configuration read access. The RouterOS profile uses a text export with RouterOS sensitive fields hidden. Keep separate copies of credentials, certificates, and other data the text export omits. SwOS has its own web backup workflow. <a href="https://manual.mikrotik.com/docs/getting-started/configuration-management/">RouterOS export and import</a> · <a href="https://help.mikrotik.com/docs/spaces/SWOS/pages/139526193/GPEN21%20series%20Manual">SwOS backup</a></p>
 <p>Classic airFiber support covers the <code>AF…#</code> SSH prompt. UniFi controller backups, airFiber 60, LTU, Telnet, and the deployment-specific SMx export are outside the current profiles. <a href="https://help.uisp.com/hc/en-us/articles/22591188157079-EdgeRouter-Archiving-and-Managing-the-Configuration-Files">EdgeRouter configuration files</a> · <a href="https://dl.ui.com/guides/edgemax/EdgeSwitch_CLI_Command_Reference_UG.pdf">EdgeSwitch CLI reference</a> · <a href="https://github.com/ytti/oxidized/tree/master/lib/oxidized/model">airOS and airFiber collectors</a> · <a href="https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi">UniFi backups</a></p>
+<h2 id="weekly-configuration-reports">Weekly configuration reports</h2>
+<p><strong>Device Backups → Weekly Report</strong> lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Comparisons omit <code>ntp clock-period</code> commands and lines starting with <code># Built on</code> or <code># Generated </code>, so diff line numbers refer to the filtered text. Keep enough backup versions to retain the archives needed for older comparisons.</p>
+<figure><a href="screenshots/weekly-report.png"><img src="screenshots/weekly-report.png" alt="Weekly configuration report with no successful captures for the selected week" loading="lazy"></a><figcaption>If the week has no successful captures, choose a different ending date.</figcaption></figure>
+<h2 id="backup-history">Backup history</h2>
+<p>Open <strong>Device Backups → By Device → Backup History</strong>. In the <strong>Archive</strong> column, hover over a button for its action and archive ID.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>Button</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Gray magnifying glass</td>
+<td>Queue the first integrity check.</td>
+</tr>
+<tr>
+<td>Green check or red X</td>
+<td>The last check passed or failed. Hover for the date, time and time zone. Click to check again.</td>
+</tr>
+<tr>
+<td>Clock</td>
+<td>A check is queued. The color reflects the previous result, if any. Refresh after the scheduler runs.</td>
+</tr>
+<tr>
+<td>Light blue download</td>
+<td>Download the encrypted ZIP.</td>
+</tr>
+<tr>
+<td>Blue gear</td>
+<td>Open the full-width editor beneath that backup. Click again to close it.</td>
+</tr>
+</tbody>
+</table></div>
+<figure><a href="screenshots/backup-history.png"><img src="screenshots/backup-history.png" alt="Device history with upload, bulk actions and archive buttons" loading="lazy"></a><figcaption>Select an archive for a bulk action or use the buttons on its row.</figcaption></figure>
+<h3 id="compare-backups">Compare backups</h3>
+<p>In <strong>Backup History</strong>, select <strong>From</strong> and <strong>To</strong> to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Click <strong>Compare selected</strong> to see the changes from the first selection to the second. Recognized secrets are redacted in the comparison. Review output before sharing. Binary programming files cannot be compared.</p>
+<h2 id="configuration-change-alerts">Configuration change alerts</h2>
+<p>Set <strong>Settings → Configuration Change Alert Email</strong> and save to enable alerts independently of scheduled reports. Clear the address to disable them. Scheduled, command-line and on-demand collections send at most one alert per run. First captures, unchanged configurations and manual file uploads do not trigger alerts. Comparisons use the previous retained capture, even with a retention limit of one. Supported text profiles use the weekly report's noise filters. Other profiles report changes to fingerprinted archive contents. Failed text comparisons are flagged for review. Emails include device names, archive IDs and history links without configuration text. Check <strong>Status → Change Alert</strong> for delivery results.</p>
+<h2 id="storage">Storage</h2>
+<p>Open <strong>Storage</strong> to see retained encrypted ZIP sizes, protected copies and unprotected copies. Baselines count toward protected storage once, even when explicitly protected. Search by hostname or device ID and select a device to manage its backups. Totals cover all devices regardless of search and exclude database overhead.</p>
+<figure><a href="screenshots/storage.png"><img src="screenshots/storage.png" alt="Storage totals, protected bytes and integrity counts by device" loading="lazy"></a><figcaption>See how much storage each device uses and which checks are still pending.</figcaption></figure>
+<h2 id="integrity-checks">Integrity checks</h2>
+<p>Run <strong>Settings → Run Migrations</strong> after upgrading. In <strong>Backup History</strong>, select one or more stored archives and apply <strong>Check integrity</strong>. The LibreNMS scheduler processes up to ten archives per minute, prioritizing requests. Refresh the page to see the most recent check time and result. Enable <strong>Check backup integrity weekly</strong> in Settings to also check unverified archives and recheck copies after seven days. Large collections may take longer. This option is off by default.</p>
+<p><strong>Storage</strong> shows passed, failed, unchecked and queued counts. Queued checks can overlap the other counts. A check streams stored chunks in order and compares their total size and SHA-256 digest with the values recorded at capture. It does not test decryption, restore a configuration or modify the archive. If a check fails, verify another copy, investigate database storage and collect a fresh backup. If the latest archive failed verification, the next successful capture stores a fresh copy even when the configuration is unchanged. Protected archives and baselines remain in place. The audit log records requests, manual results, failures and recovery.</p>
+<p>To run checks immediately from the LibreNMS directory, use <code>./lnms device-backups:verify</code> for all retained archives or <code>./lnms device-backups:verify --device=12</code> for one device. The command exits unsuccessfully if any check fails.</p>
+<h2 id="bulk-management">Bulk management</h2>
+<p>Use the checkboxes in <strong>Backup History</strong> for one device. Select all applies only to the current page (up to 25 archives). Add or remove comma-separated tags, enable or remove protection, queue checks or permanently delete the selection. Tag changes preserve unrelated labels. Type <code>DELETE</code> to confirm bulk deletion. A protected copy, known-good baseline or unavailable archive cancels the entire deletion. Changes and audit entries commit together. Removing separate protection never clears baseline status.</p>
+<h2 id="archive-management">Archive management</h2>
+<figure><a href="screenshots/manage-archive.png"><img src="screenshots/manage-archive.png" alt="Expanded archive editor with tags, notes, protection and baseline controls" loading="lazy"></a><figcaption>Use the blue gear to add notes, protect a copy or set a known-good baseline.</figcaption></figure>
+<h3 id="audit-log">Audit log</h3>
+<p>Open <strong>Backup History → View audit log</strong> to review changes for a device, newest first. Each entry shows the time, archive ID, action, and the LibreNMS username and user ID at the time of the change. Tag edits include the old and new tags. Baseline replacements identify both archives. Note events record additions, edits and removals without copying the text. Automatic retention and duplicate removal appear as <strong>System</strong>. Entries survive archive deletion. Logging starts when you apply the migration and covers successful changes only.</p>
+<figure><a href="screenshots/integrity-queue.png"><img src="screenshots/integrity-queue.png" alt="Queued integrity check with the request recorded in the audit log" loading="lazy"></a><figcaption>The clock shows a pending check. The audit entry identifies who requested it.</figcaption></figure>
+<h3 id="notes-and-known-good-baselines">Notes and known-good baselines</h3>
+<p>Under <strong>Manage archive</strong>, save up to 2,000 characters of searchable notes or clear the field to remove them. Notes remain in history and are stored outside the encrypted ZIP. Keep secrets out of notes. <strong>Set known-good baseline</strong> designates one archive per device and blocks deletion and cleanup. Replacing or clearing it restores the old archive's regular retention settings. Use <strong>Protect archive</strong> to keep it independently.</p>
+<h3 id="tags-protection-and-deletion">Tags, protection and deletion</h3>
+<p>In <strong>Backup History</strong>, open <strong>Manage archive</strong> beside a download. Save comma-separated tags such as <code>baseline, ticket-123</code> or clear the field to remove them. Search for tags on the status page. <strong>Protect archive</strong> prevents manual deletion and automatic cleanup, including duplicate replacement. Protected copies are extra to the retention limit. Tags alone do not protect a copy. Removing protection makes it eligible for cleanup again. <strong>Delete archive</strong> permanently removes the stored ZIP after confirmation and preserves the attempt and its tags.</p>
+<h2 id="upload-a-backup">Upload a backup</h2>
+<p>To save a configuration you exported yourself, open <strong>Device Backups → By Device</strong>, click <strong>Backup History</strong> for that device, and use <strong>Upload Backup</strong>. The device can be in LibreNMS without SSH enrollment. Device Backups stores the original file inside a verified encrypted ZIP and applies its regular backup retention.</p>
+<h3 id="sensaphone-web600">Sensaphone WEB600</h3>
+<p>In the WEB600 web UI, enable <strong>Setup → Modbus → Read-Only</strong>. In Device Backups, open the device's <strong>Backup Settings</strong>, select <strong>Sensaphone WEB600 (Modbus TCP)</strong>, and save the port and byte order shown on the device. The default is port 502 with Modbus byte order. Python 3 must be available to the LibreNMS service user. You can also enroll the device from the LibreNMS directory with <code>./lnms device-backups:configure DEVICE_ID --profile=sensaphone-web600</code>. Use <code>--modbus-port</code> or <code>--byte-order</code> to set different values.</p>
+<p>Scheduled and on-demand backups collect <code>configuration.txt</code>. Passwords and SNMP community strings are excluded. Use <strong>Upload Programming Backup</strong> in the device's backup history to store the native <code>programming.bin</code> export from <strong>Setup → Admin → Programming Save</strong>. Programming uploads have their own download and retention, so they do not replace the latest text backup.</p>
 <h2 id="download-and-restore">Download and restore</h2>
 <p>Use <strong>Download Latest Backup</strong> on the device overview or in its backup history to get the newest successful archive. Choose an older backup ID in the history to download that archive.</p>
-<p>Web downloads use <code>&lt;short-system-name&gt;.YYYYMMDDHHSS.zip</code>, for example <code>carlton-1g-sw01.202611210142.zip</code>. The timestamp is the backup run's start time in the LibreNMS application time zone. When the system name is unavailable, the plugin uses the short form of the recorded hostname.</p>
+<p>Web downloads use <code>&lt;short-system-name&gt;.YYYYMMDDHHSS.zip</code>, for example <code>carlton-1g-sw01.202611210142.zip</code>. The timestamp is the backup run's start time in your LibreNMS time zone. When the system name is unavailable, the plugin uses the short form of the recorded hostname.</p>
 <p>You can also export by backup ID from the CLI:</p>
 <pre class="bash"><code>./lnms device-backups:export BACKUP_ID /path/to/new-backup.zip</code></pre>
 <p>The plugin verifies the stored checksum before delivering the ZIP. Open it with the archive password and follow the device or service's restore procedure.</p>
+<!-- END README -->
   </main>
   <footer>
     <nav class="wrap" aria-label="Project information">

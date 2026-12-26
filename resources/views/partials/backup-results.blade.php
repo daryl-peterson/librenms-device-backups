@@ -96,26 +96,37 @@
                     </td>
                     <td>
                         @if ($available)
-                            @if (isset($result->integrity_requested_at))
-                                <div class="text-info">Check queued</div>
-                            @endif
-                            @if (isset($result->integrity_checked_at))
-                                <div class="{{ $result->integrity_passed ? 'text-success' : 'text-danger' }}">
-                                    <strong>{{ $result->integrity_passed ? 'Checksum passed' : 'Checksum failed' }}</strong>
-                                    <br>{{ \DRP\DeviceBackups\Helper::localTime($result->integrity_checked_at) }}
-                                </div>
-                            @elseif ($bulk && !isset($result->integrity_requested_at))
+                            @php
+                                $queued = isset($result->integrity_requested_at);
+                                $checked = isset($result->integrity_checked_at);
+                                $color = $checked ? ($result->integrity_passed ? 'success' : 'danger') : 'default';
+                                $icon = $queued ? 'clock-o' : ($checked ? ($result->integrity_passed ? 'check' : 'times') : 'search');
+                                $lastCheck = $checked
+                                    ? ($result->integrity_passed ? 'Passed' : 'Failed') . ' on '
+                                        . \DRP\DeviceBackups\Helper::localTime($result->integrity_checked_at, 'Y-m-d H:i:s T')
+                                    : '';
+                                $tooltip = $queued ? 'Integrity check queued' : ($checked ? 'Recheck integrity' : 'Queue an integrity check');
+                                $tooltip .= ' for archive #' . $result->id . ($checked ? ' — ' . $lastCheck : '');
+                            @endphp
+                            @if ($bulk)
                                 <form method="post" style="display: inline-block; vertical-align: middle; margin: 0"
                                     action="{{ route('device-backups.backups.bulk', ['device' => $deviceId]) }}">
                                     @csrf
                                     <input type="hidden" name="archives[]" value="{{ $result->id }}">
                                     <input type="hidden" name="page" value="{{ $results->currentPage() }}">
-                                    <button type="submit" class="btn btn-default" name="action" value="verify"
-                                        title="Queue an integrity check for archive #{{ $result->id }}"
-                                        aria-label="Queue an integrity check for archive #{{ $result->id }}">
-                                        <i class="fa fa-search" aria-hidden="true"></i>
+                                    <button type="{{ $queued ? 'button' : 'submit' }}" class="btn btn-{{ $color }}"
+                                        name="action" value="verify" title="{{ $tooltip }}" aria-label="{{ $tooltip }}"
+                                        @if ($queued) aria-disabled="true" @endif>
+                                        <i class="fa fa-{{ $icon }}" aria-hidden="true"></i>
                                     </button>
                                 </form>
+                            @else
+                                @if ($queued)
+                                    <div class="text-info">Check queued</div>
+                                @endif
+                                @if ($checked)
+                                    <div class="text-{{ $color }}">Checksum {{ $lastCheck }}</div>
+                                @endif
                             @endif
                             <a href="{{ route('device-backups.backups.download', ['device' => $result->device_id, 'backup' => $result->id]) }}"
                                 class="btn btn-info" title="Download encrypted ZIP for archive #{{ $result->id }}"

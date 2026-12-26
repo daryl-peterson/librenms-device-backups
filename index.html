@@ -5,17 +5,17 @@
     <meta charset="utf-8">
     <meta name="google-site-verification" content="6-wpEb-zEtPJN8zCFLriHrzgsiM2ZIIRFNlI_eZtiNw" />
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Device Backups for LibreNMS | SSH Configuration Backups</title>
+    <title>Device Backups for LibreNMS | Configuration Backups and Integrity Checks</title>
     <meta name="description"
-        content="Schedule SSH backups of network device configurations and selected server files in LibreNMS. Review results and download encrypted ZIP archives.">
+        content="Schedule encrypted backups in LibreNMS, compare configurations, receive change alerts, and check archive integrity and storage usage.">
     <link rel="canonical" href="https://daryl-peterson.github.io/librenms-device-backups/">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Device Backups for LibreNMS | SSH Configuration Backups">
+    <meta property="og:title" content="Device Backups for LibreNMS | Configuration Backups and Integrity Checks">
     <meta property="og:description"
-        content="Schedule SSH backups of network device configurations and selected server files in LibreNMS. Review results and download encrypted ZIP archives.">
+        content="Schedule encrypted backups in LibreNMS, compare configurations, receive change alerts, and check archive integrity and storage usage.">
     <meta property="og:url" content="https://daryl-peterson.github.io/librenms-device-backups/">
-    <meta property="og:image" content="https://daryl-peterson.github.io/librenms-device-backups/screenshots/screen-shot-04.png">
-    <meta property="og:image:alt" content="Backup scheduling settings in the LibreNMS Device Backups plugin">
+    <meta property="og:image" content="https://daryl-peterson.github.io/librenms-device-backups/screenshots/backup-status.png">
+    <meta property="og:image:alt" content="Backup runs and attempts in LibreNMS">
     <!-- Paste the Google Search Console HTML verification tag here for this URL-prefix property. -->
     <style>
         :root {
@@ -242,8 +242,7 @@
     <header class="hero">
         <div class="wrap">
             <h1>Device Backups for LibreNMS</h1>
-            <p>Back up network device configurations and selected server files over SSH. Schedule backups, review results, and
-                download encrypted archives from LibreNMS.</p>
+            <p>Back up network configurations and server files in LibreNMS. Compare changes, protect known-good copies, and verify encrypted archives.</p>
             <nav class="actions" aria-label="Project links">
                 <a class="button" href="./guide.html#installing">Installation guide</a>
                 <a href="https://github.com/daryl-peterson/librenms-device-backups">View source on GitHub</a>
@@ -279,9 +278,36 @@
                 </ul>
             </div>
             <figure>
-                <img src="./screenshots/screen-shot-04.png" width="930" height="550" loading="lazy"
-                    alt="The Device Backups Schedule screen with controls for backup days, time, and time zone">
-                <figcaption>The backup schedule applies to enrolled, enabled devices.</figcaption>
+                <a href="./screenshots/backup-status.png"><img src="./screenshots/backup-status.png" loading="lazy" alt="Backup runs and attempts with report email and change alert status"></a>
+                <figcaption>Check the outcome of a run and filter individual backup attempts.</figcaption>
+            </figure>
+        </section>
+        <section class="grid" aria-labelledby="review">
+            <div>
+                <h2 id="review">Track configuration changes</h2>
+                <ul class="features">
+                    <li><a href="./guide.html#compare-backups">Compare two backups</a> or check a configuration against a known-good baseline.</li>
+                    <li><a href="./guide.html#configuration-change-alerts">Enable email alerts</a> and review the <a href="./guide.html#weekly-configuration-reports">weekly report</a>.</li>
+                    <li><a href="./guide.html#audit-log">Review the audit log</a> to see who changed or deleted a backup.</li>
+                </ul>
+            </div>
+            <div>
+                <h2>Manage stored archives</h2>
+                <ul class="features">
+                    <li><a href="./guide.html#backup-history">Use the archive buttons</a> to download, verify, tag, annotate or protect a backup.</li>
+                    <li><a href="./guide.html#bulk-management">Manage several backups at once</a> or <a href="./guide.html#upload-a-backup">upload a configuration</a>.</li>
+                    <li><a href="./guide.html#storage">Review storage by device</a> and <a href="./guide.html#integrity-checks">set up weekly integrity checks</a>.</li>
+                </ul>
+            </div>
+        </section>
+        <section class="grid" aria-label="Archive management and storage screenshots">
+            <figure>
+                <a href="./screenshots/manage-archive.png"><img src="./screenshots/manage-archive.png" loading="lazy" alt="Expanded archive editor with tags, notes, protection and baseline controls"></a>
+                <figcaption>Use the blue gear to add notes, protect a copy or set a known-good baseline.</figcaption>
+            </figure>
+            <figure>
+                <a href="./screenshots/storage.png"><img src="./screenshots/storage.png" loading="lazy" alt="Storage totals, protected bytes and integrity counts by device"></a>
+                <figcaption>See how much storage each device uses and which checks are still pending.</figcaption>
             </figure>
         </section>
     </main>

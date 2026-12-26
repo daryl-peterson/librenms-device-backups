@@ -180,6 +180,21 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertStringContainsString('network-admin (#1)', $html);
         self::assertStringContainsString('Notes added', $html);
 
+        $this->session->put('preferences.timezone', 'UTC');
+        foreach ([true => 'success', false => 'danger'] as $passed => $color) {
+            DB::table('device_backup_results')->where('id', $first)->update([
+                'integrity_checked_at' => '2026-12-26 10:15:30', 'integrity_passed' => $passed,
+            ]);
+            $html = $controller->history($id, new ManualBackupRequests())->render();
+            $label = $passed ? 'Passed' : 'Failed';
+            self::assertStringContainsString('type="submit" class="btn btn-' . $color . '"', $html);
+            self::assertStringContainsString("Recheck integrity for archive #$first — $label on 2026-12-26 10:15:30 UTC", $html);
+        }
+        $controller->bulk($this->request('/', 'POST', ['action' => 'verify', 'archives' => [$first]]), $device);
+        $html = $controller->history($id, new ManualBackupRequests())->render();
+        self::assertStringContainsString("Integrity check queued for archive #$first — Failed on 2026-12-26 10:15:30 UTC", $html);
+        self::assertStringContainsString('type="button" class="btn btn-danger"', $html);
+
         $store->manageArchive($this->user, $id, $first, 'protect');
         $storage = $controller->storage($this->request('/?search=' . $id));
         $usage = $storage->getData();

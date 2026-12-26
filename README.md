@@ -2,6 +2,8 @@
 
 Device Backups is a LibreNMS plugin for backing up network device configurations and selected server files. It uses the LibreNMS inventory and stores verified AES-256 ZIP archives in a separate backup database. LibreNMS admins can enroll devices, test connections, queue backups, set a schedule, and download archives from the web interface.
 
+[Project site](https://daryl-peterson.github.io/librenms-device-backups/) · [Setup and usage guide](https://daryl-peterson.github.io/librenms-device-backups/guide.html)
+
 ## License & Support
 
 This project is open-source under the [MIT License](LICENSE). If this plugin helps simplify your LibreNMS device backups, consider supporting future development via [GitHub Sponsors](https://github.com/sponsors/daryl-peterson).
@@ -9,12 +11,16 @@ This project is open-source under the [MIT License](LICENSE). If this plugin hel
 [![Buy Me A Coffee](https://shields.io)](https://buymeacoffee.com/daryl.peterson)
 
 ## Installing
-### 1. Adding from Packagist
+Use PHP 8.4 or later with ZIP and AES-256 support, Phar, and zlib. Run these commands from the LibreNMS installation directory as the LibreNMS service user. Both examples track the development branch.
+
+### Install from Packagist
+
+```bash
 ./lnms plugin:add daryl-peterson/librenms-device-backups dev-main
+./lnms plugin:enable device-backups
+```
 
-### 2. Adding a Local / Unreleased Plugin
-
-Use PHP 8.4 or later with ZIP and AES-256 support, Phar, and zlib. Run the following commands from the LibreNMS installation directory as the LibreNMS service user.
+### Install from a local checkout
 
 For a local checkout, register it as a Composer path repository and install the plugin. Replace the checkout path with your own.
 
@@ -26,11 +32,15 @@ cd /opt/librenms
 ./lnms plugin:enable device-backups
 ```
 
-During installation, Laravel's package discovery clears a route cache that is missing the **Device Backups** status or debug routes. If you pull route changes into a symlinked checkout, run `./lnms route:clear` and reload LibreNMS.
+During installation, Laravel's package discovery clears a route cache that is missing the **Device Backups** required routes. If you pull route changes into a symlinked checkout, run `./lnms route:clear` and reload LibreNMS.
+
+## Configure the backup database and archive password
+
+**Upgrading?** Open **Device Backups → Settings** and run **Run Migrations** before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
-3. Set the **ZIP Archive Password** in **Device Backups → Settings**, or set `DEVICE_BACKUPS_ARCHIVE_PASSWORD` in LibreNMS's environment. Save the ZIP password field blank to use the environment value. Keep passwords with your recovery credentials. Existing ZIPs still need the password used to create them.
+3. Set the **ZIP Archive Password** in **Device Backups → Settings**, or set `DEVICE_BACKUPS_ARCHIVE_PASSWORD` in LibreNMS's environment. Click **Save ZIP Password** to save the password. Save the field blank to use the environment value. Keep passwords with your recovery credentials. Existing ZIPs still need the password used to create them.
 4. Optionally enter a recipient under **Device Backups → Settings → Backup Report Email** and click **Test and Save Settings**. LibreNMS sends one email after each scheduled backup run. It identifies the run, shows the completed and failed counts, and lists each failed device with its error. Manual backup results are available in **Status**.
 
 Click **Send Test Email** to check delivery to the address currently in the field before saving it.
@@ -59,13 +69,17 @@ Each filled list creates its own tarball inside the device's encrypted ZIP. With
 - **Run one device.** Click **Run Backup** on the device overview, in its backup history, or on **By Device**. The LibreNMS scheduler checks queued requests each minute, including when recurring backups are paused.
 - **Run on a schedule.** Open **Device Backups → Schedule**, select the days, time, and time zone, enable scheduled backups, and click **Save Schedule**. The page shows the next run. The schedule applies to all enrolled, enabled devices.
 - **Check results.** **Status** shows backup runs, success and failure counts, and report email status. Filter backup attempts by run or result. **By Device** shows each device's latest attempt and links to its history.
-- **Keep distinct backups.** Set **Backups to Keep per Device** to 30 to retain up to 30 distinct archives for each device, or 0 for no limit. An identical capture shows **No change** in **Status** and keeps the latest downloadable archive. If a device returns to an older configuration, the new copy replaces the older matching archive. Attempt history is retained. After upgrading, run migrations in **Settings** to enable change detection for new captures. Existing archives have no content fingerprint and age out under the configured limit.
+- **Keep distinct backups.** Set **Backups to Keep per Device** to 30 to retain up to 30 unprotected archives per device, or 0 for no limit. An identical capture shows **No change** in **Status** and keeps the latest downloadable archive. If a device returns to an older configuration, the new copy replaces the older matching archive unless that copy is protected. Protected archives and the known-good baseline are outside the limit. Attempt history is retained. After upgrading, run migrations in **Settings** to enable change detection for new captures. Archives created before fingerprinting was introduced age out under the same retention rules.
 
 An existing `DEVICE_BACKUPS_SCHEDULED=true` setting supplies the Friday 6 p.m. America/Chicago schedule until you save a schedule in the web interface.
 
 To troubleshoot a backup, open **Device Backups → Settings** and click **Enable Debug Logging**. Run a backup for the affected device, then use **Download Debug Log** on the same page. The log includes a device ID, run ID, outcome, and stage timings for each attempt. It excludes credentials, SSH transcripts, and configuration output. The log starts fresh when it reaches 256 KiB. **Disable Debug Logging** stops logging new runs and keeps the current log available for download.
 
 For switch profiles that require a **CLI Hostname**, enter the hostname from the device prompt without the trailing `#` or `>`. Hostname matching ignores letter case.
+
+![Backup runs and attempts with report email and change alert status](screenshots/backup-status.png)
+
+*Check the outcome of a run and filter individual backup attempts.*
 
 ## CLI commands
 
@@ -74,6 +88,7 @@ For switch profiles that require a **CLI Hostname**, enter the hostname from the
 ./lnms device-backups:run DEVICE_ID --check
 ./lnms device-backups:run DEVICE_ID
 ./lnms device-backups:process-requests --check
+./lnms device-backups:verify --device=DEVICE_ID
 ./lnms schedule:list
 ```
 
@@ -111,19 +126,39 @@ Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backup
 
 **Device Backups → Weekly Report** lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Comparisons omit `ntp clock-period` commands and lines starting with `# Built on` or `# Generated `, so diff line numbers refer to the filtered text. Keep enough backup versions to retain the archives needed for older comparisons.
 
-## Download and restore
+## Backup history
 
-In **Backup History**, select **From** and **To** to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Binary programming files cannot be compared.
+Open **Device Backups → By Device → Backup History**. In the **Archive** column, hover over a button for its action and archive ID.
 
-### Configuration change alerts
+| Button | Action |
+| --- | --- |
+| Gray magnifying glass | Queue the first integrity check. |
+| Green check or red X | The last check passed or failed. Hover for the date, time and time zone. Click to check again. |
+| Clock | A check is queued. The color reflects the previous result, if any. Refresh after the scheduler runs. |
+| Light blue download | Download the encrypted ZIP. |
+| Blue gear | Open the full-width editor beneath that backup. Click again to close it. |
+
+![Device history with upload, bulk actions and archive buttons](screenshots/backup-history.png)
+
+*Select an archive for a bulk action or use the buttons on its row.*
+
+### Compare backups
+
+In **Backup History**, select **From** and **To** to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Click **Compare selected** to see the changes from the first selection to the second. Recognized secrets are redacted in the comparison. Review output before sharing. Binary programming files cannot be compared.
+
+## Configuration change alerts
 
 Set **Settings → Configuration Change Alert Email** and save to enable alerts independently of scheduled reports. Clear the address to disable them. Scheduled, command-line and on-demand collections send at most one alert per run. First captures, unchanged configurations and manual file uploads do not trigger alerts. Comparisons use the previous retained capture, even with a retention limit of one. Supported text profiles use the weekly report's noise filters. Other profiles report changes to fingerprinted archive contents. Failed text comparisons are flagged for review. Emails include device names, archive IDs and history links without configuration text. Check **Status → Change Alert** for delivery results.
 
-### Storage
+## Storage
 
 Open **Storage** to see retained encrypted ZIP sizes, protected copies and unprotected copies. Baselines count toward protected storage once, even when explicitly protected. Search by hostname or device ID and select a device to manage its backups. Totals cover all devices regardless of search and exclude database overhead.
 
-### Integrity checks
+![Storage totals, protected bytes and integrity counts by device](screenshots/storage.png)
+
+*See how much storage each device uses and which checks are still pending.*
+
+## Integrity checks
 
 Run **Settings → Run Migrations** after upgrading. In **Backup History**, select one or more stored archives and apply **Check integrity**. The LibreNMS scheduler processes up to ten archives per minute, prioritizing requests. Refresh the page to see the most recent check time and result. Enable **Check backup integrity weekly** in Settings to also check unverified archives and recheck copies after seven days. Large collections may take longer. This option is off by default.
 
@@ -131,17 +166,29 @@ Run **Settings → Run Migrations** after upgrading. In **Backup History**, sele
 
 To run checks immediately from the LibreNMS directory, use `./lnms device-backups:verify` for all retained archives or `./lnms device-backups:verify --device=12` for one device. The command exits unsuccessfully if any check fails.
 
-### Bulk management
+## Bulk management
 
 Use the checkboxes in **Backup History** for one device. Select all applies only to the current page (up to 25 archives). Add or remove comma-separated tags, enable or remove protection, queue checks or permanently delete the selection. Tag changes preserve unrelated labels. Type `DELETE` to confirm bulk deletion. A protected copy, known-good baseline or unavailable archive cancels the entire deletion. Changes and audit entries commit together. Removing separate protection never clears baseline status.
 
-### Archive management
+## Archive management
+
+![Expanded archive editor with tags, notes, protection and baseline controls](screenshots/manage-archive.png)
+
+*Use the blue gear to add notes, protect a copy or set a known-good baseline.*
+
+### Audit log
 
 Open **Backup History → View audit log** to review changes for a device, newest first. Each entry shows the time, archive ID, action, and the LibreNMS username and user ID at the time of the change. Tag edits include the old and new tags. Baseline replacements identify both archives. Note events record additions, edits and removals without copying the text. Automatic retention and duplicate removal appear as **System**. Entries survive archive deletion. Logging starts when you apply the migration and covers successful changes only.
 
+### Notes and known-good baselines
+
 Under **Manage archive**, save up to 2,000 characters of searchable notes or clear the field to remove them. Notes remain in history and are stored outside the encrypted ZIP. Keep secrets out of notes. **Set known-good baseline** designates one archive per device and blocks deletion and cleanup. Replacing or clearing it restores the old archive's regular retention settings. Use **Protect archive** to keep it independently.
 
+### Tags, protection and deletion
+
 In **Backup History**, open **Manage archive** beside a download. Save comma-separated tags such as `baseline, ticket-123` or clear the field to remove them. Search for tags on the status page. **Protect archive** prevents manual deletion and automatic cleanup, including duplicate replacement. Protected copies are extra to the retention limit. Tags alone do not protect a copy. Removing protection makes it eligible for cleanup again. **Delete archive** permanently removes the stored ZIP after confirmation and preserves the attempt and its tags.
+
+## Upload a backup
 
 To save a configuration you exported yourself, open **Device Backups → By Device**, click **Backup History** for that device, and use **Upload Backup**. The device can be in LibreNMS without SSH enrollment. Device Backups stores the original file inside a verified encrypted ZIP and applies its regular backup retention.
 
@@ -151,9 +198,11 @@ In the WEB600 web UI, enable **Setup → Modbus → Read-Only**. In Device Backu
 
 Scheduled and on-demand backups collect `configuration.txt`. Passwords and SNMP community strings are excluded. Use **Upload Programming Backup** in the device's backup history to store the native `programming.bin` export from **Setup → Admin → Programming Save**. Programming uploads have their own download and retention, so they do not replace the latest text backup.
 
+## Download and restore
+
 Use **Download Latest Backup** on the device overview or in its backup history to get the newest successful archive. Choose an older backup ID in the history to download that archive.
 
-Web downloads use `<short-system-name>.YYYYMMDDHHSS.zip`, for example `carlton-1g-sw01.202611210142.zip`. The timestamp is the backup run's start time in the LibreNMS application time zone. When the system name is unavailable, the plugin uses the short form of the recorded hostname.
+Web downloads use `<short-system-name>.YYYYMMDDHHSS.zip`, for example `carlton-1g-sw01.202611210142.zip`. The timestamp is the backup run's start time in your LibreNMS time zone. When the system name is unavailable, the plugin uses the short form of the recorded hostname.
 
 You can also export by backup ID from the CLI:
 
@@ -169,11 +218,6 @@ Run `composer install` from the plugin directory to install the test dependencie
 
 With Xdebug enabled for PHP CLI, run `composer test:coverage` to measure coverage across the unit and database suites. Open `.coverage/html/index.html` for the HTML report or use `.coverage/clover.xml` with tools that read Clover reports.
 
-## Screen Shots
-![](screenshots/screen-shot-01.png)
+## Updating the guide
 
-![](screenshots/screen-shot-02.png)
-
-![](screenshots/screen-shot-03.png)
-
-![](screenshots/screen-shot-04.png)
+After editing the instructions above, run `python3 scripts/build-guide.py` with Pandoc installed. Commit the regenerated `guide.html` alongside the README. Check the feature links in `index.html` when changing headings.
