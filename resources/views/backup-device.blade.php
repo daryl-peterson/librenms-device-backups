@@ -34,6 +34,35 @@
                 <button type="submit" class="btn btn-default">{{ $isWeb600 ? 'Upload Programming Backup' : 'Upload Backup' }}</button>
             </form>
         @endif
+        @if ($baseline)
+            <p><strong>Known-good baseline</strong> #{{ $baseline->id }} · {{ $baseline->profile }} ·
+                {{ \DRP\DeviceBackups\Helper::localTime($baseline->run_started_at) }}
+                <a href="{{ route($plugin->name . '.backups.download', ['device' => $deviceId, 'backup' => $baseline->id]) }}">Download</a>
+            </p>
+        @endif
+        @foreach ($comparisonGroups as $profile => $choices)
+            @php
+                $reference = $choices->firstWhere('baseline_device_id', $deviceId) ?? $choices->get(1);
+                $target = $choices->firstWhere('id', '!=', $reference->id);
+            @endphp
+            <form class="form-inline tw:mb-4" method="get" action="{{ route($plugin->name . '.backups.compare', ['device' => $deviceId]) }}">
+                <strong>{{ $profile }}</strong>
+                @foreach (['from' => $reference, 'to' => $target] as $field => $selected)
+                    <label>{{ ucfirst($field) }}
+                        <select class="form-control" name="{{ $field }}" style="max-width: 28em">
+                            @foreach ($choices as $choice)
+                                <option value="{{ $choice->id }}" @selected($choice->id === $selected->id)>
+                                    #{{ $choice->id }} · {{ \DRP\DeviceBackups\Helper::localTime($choice->run_started_at) }}
+                                    {{ $choice->baseline_device_id ? '· Known-good baseline' : '' }}
+                                    {{ $choice->archive_tags }}
+                                </option>
+                            @endforeach
+                        </select>
+                    </label>
+                @endforeach
+                <button type="submit" class="btn btn-primary">Compare selected</button>
+            </form>
+        @endforeach
         <div id="backup-attempts">
             @include($plugin->name . '::partials.backup-results', [
                 'showDevice' => false,

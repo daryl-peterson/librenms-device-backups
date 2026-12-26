@@ -24,6 +24,51 @@ final class BackupStoreTest extends DatabaseTestCase {
         self::assertSame(file_get_contents($archive), file_get_contents($export));
     }
 
+    public function testArchiveProtectionTagsAndDeletion(): void {
+        $store = new BackupStore();
+        [$archive, $metadata] = $this->backupFixture($store);
+        $metadata['content_sha256'] = hash('sha256', 'A');
+        $id = $store->record($metadata, $archive);
+        self::assertFalse($store->manageArchive(18, $id, 'delete'));
+        self::assertTrue($store->manageArchive(12, $id, 'protect'));
+        self::assertTrue($store->manageArchive(12, $id, 'tags', ' baseline, ticket-123,baseline '));
+        self::assertSame('baseline,ticket-123', $store->results(search: 'TICKET-123')->items()[0]->archive_tags);
+        self::assertFalse($store->manageArchive(12, $id, 'delete'));
+        $other = $store->record(array_replace($metadata, ['content_sha256' => hash('sha256', 'B')]), $archive, 1);
+        self::assertNotNull($store->findDownload(12, $other));
+        $store->record($metadata, $archive, 1);
+        self::assertNull($store->findDownload(12, $other));
+        $store->export($id, $this->path('protected.zip'));
+        self::assertTrue($store->manageArchive(12, $id, 'unprotect'));
+        self::assertTrue($store->manageArchive(12, $id, 'delete'));
+        self::assertFalse($store->manageArchive(12, $id, 'protect'));
+        self::assertNull($store->findDownload(12, $id));
+        self::assertSame(0, DB::table('device_backup_chunks')->where('result_id', $id)->count());
+        self::assertSame(3, DB::table('device_backup_results')->count());
+    }
+
+    public function testBaselineSwitchPreservesExplicitProtectionAndOtherDevices(): void {
+        $store = new BackupStore();
+        [$archive, $metadata] = $this->backupFixture($store);
+        $first = $store->record($metadata, $archive);
+        $other = $store->record(array_replace($metadata, ['device_id' => 18]), $archive);
+        self::assertTrue($store->manageArchive(18, $other, 'baseline'));
+        self::assertTrue($store->manageArchive(12, $first, 'baseline'));
+        self::assertFalse($store->manageArchive(12, $first, 'delete'));
+        $second = $store->record($metadata, $archive, 1);
+        self::assertTrue($store->manageArchive(12, $first, 'protect'));
+        self::assertTrue($store->manageArchive(12, $first, 'notes', notes: 'Approved after upgrade'));
+        self::assertTrue($store->manageArchive(12, $second, 'baseline'));
+        self::assertSame([$second], $store->archiveChoices(12)->whereNotNull('baseline_device_id')->pluck('id')->all());
+        self::assertSame(18, $store->findDownload(18, $other)->baseline_device_id);
+        self::assertFalse($store->manageArchive(12, $first, 'delete'));
+        self::assertSame($first, $store->results(search: 'approved')->items()[0]->id);
+        self::assertTrue($store->manageArchive(12, $first, 'notes', notes: ''));
+        self::assertNull($store->findDownload(12, $first)->archive_notes);
+        self::assertTrue($store->manageArchive(12, $second, 'clear-baseline'));
+        self::assertTrue($store->manageArchive(12, $second, 'delete'));
+    }
+
     public function testBadChecksumRollsBackTheResultAndItsChunks(): void {
         $store = new BackupStore();
         [$archive, $metadata] = $this->backupFixture($store);

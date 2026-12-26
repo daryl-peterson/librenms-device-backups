@@ -138,6 +138,7 @@ final class BackupController extends Controller {
         try {
             $results = $store->results(device: $device, sort: $sort, direction: $direction)->fragment('backup-attempts');
             $archives = $store->recentDownloads($device);
+            $choices = $store->archiveChoices($device);
             $hostname = $model?->hostname ?? $store->latestAttempts([$device])->get($device)?->hostname;
             abort_if($hostname === null, 404);
 
@@ -152,6 +153,10 @@ final class BackupController extends Controller {
                 'latest' => $archives->first(),
                 'isWeb600' => $model !== null && Target::isWeb600($model),
                 'latestProgramming' => $store->latestWeb600Programming($device),
+                'baseline' => $choices->firstWhere('baseline_device_id', $device),
+                'comparisonGroups' => $choices->groupBy('profile')->filter(
+                    fn($group) => BackupComparison::supports($group->first(), $group->get(1))
+                ),
                 'canCompare' => BackupComparison::supports($archives->first(), $archives->get(1)),
                 'manualRequest' => $requests->pending($device) ?? $requests->latest($device),
                 'canStartBackup' => $model !== null && !$model->disabled && Target::revision($model) !== null,
@@ -173,6 +178,36 @@ final class BackupController extends Controller {
             'error',
             'Could not load the backup database. Test and save the connection in Settings, then run migrations.'
         );
+    }
+
+    public function manageArchive(Request $request, Device $device, int $backup): RedirectResponse {
+        $store = $this->store();
+        Gate::authorize('view', $device);
+        $data = $request->validate([
+            'action' => 'required|string|in:tags,protect,unprotect,delete,notes,baseline,clear-baseline',
+            'notes' => 'nullable|string|max:2000',
+            'tags' => 'nullable|string|max:255',
+            'confirm' => 'required_if:action,delete|accepted_if:action,delete',
+        ]);
+        $id = (int) $device->getKey();
+        $redirect = redirect()->route('device-backups.backups.history', ['device' => $id]);
+        try {
+            if (!$store->manageArchive($id, $backup, $data['action'], $data['tags'] ?? null, $data['notes'] ?? null)) {
+                return $redirect->with('error', 'The archive is unavailable or protected from deletion.');
+            }
+        } catch (QueryException) {
+            return $this->backupDatabaseSettings();
+        }
+
+        return $redirect->with('success', match ($data['action']) {
+            'delete' => 'Archive deleted. Attempt history retained.',
+            'protect' => 'Archive protected.',
+            'unprotect' => 'Protection removed. Retention rules apply again.',
+            'tags' => 'Archive tags saved.',
+            'notes' => 'Backup notes saved.',
+            'baseline' => 'Known-good baseline set for this device.',
+            'clear-baseline' => 'Baseline cleared. Normal retention and protection settings apply.',
+        });
     }
 
     /**
@@ -311,10 +346,19 @@ final class BackupController extends Controller {
         $error = null;
 
         try {
-            $archives = $store->recentDownloads($device);
-            $latest = $archives->first();
-            $previous = $archives->get(1);
-            abort_unless($previous !== null, 404, 'Keep at least two successful backups to compare.');
+            $selection = request()->query();
+            if (array_key_exists('from', $selection) || array_key_exists('to', $selection)) {
+                $from = filter_var($selection['from'] ?? null, FILTER_VALIDATE_INT);
+                $to = filter_var($selection['to'] ?? null, FILTER_VALIDATE_INT);
+                abort_unless($from > 0 && $to > 0 && $from !== $to, 422, 'Choose two different backups.');
+                $previous = $store->findDownload($device, $from);
+                $latest = $store->findDownload($device, $to);
+            } else {
+                $archives = $store->recentDownloads($device);
+                $latest = $archives->first();
+                $previous = $archives->get(1);
+            }
+            abort_unless($previous && $latest, 404, 'One or both archives are unavailable.');
             if ($password === null) {
                 throw new BackupFailure('The backup archive password is unavailable.');
             }

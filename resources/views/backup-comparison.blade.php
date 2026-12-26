@@ -7,10 +7,10 @@
             <a href="{{ route($plugin->name . '.backups.history', ['device' => $deviceId]) }}">Back to Backup History</a>
         </p>
         <dl class="dl-horizontal">
-            <dt>Previous</dt>
-            <dd>Run #{{ $previous->run_id }} · {{ \DRP\DeviceBackups\Helper::localTime($previous->run_started_at) }}</dd>
-            <dt>Latest</dt>
-            <dd>Run #{{ $latest->run_id }} · {{ \DRP\DeviceBackups\Helper::localTime($latest->run_started_at) }}</dd>
+            <dt>From</dt>
+            <dd>Archive #{{ $previous->id }} · Run #{{ $previous->run_id }} · {{ \DRP\DeviceBackups\Helper::localTime($previous->run_started_at) }}</dd>
+            <dt>To</dt>
+            <dd>Archive #{{ $latest->id }} · Run #{{ $latest->run_id }} · {{ \DRP\DeviceBackups\Helper::localTime($latest->run_started_at) }}</dd>
         </dl>
         @if ($error !== null)
             <p class="alert alert-warning" role="alert">{{ $error }}</p>

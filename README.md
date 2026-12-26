@@ -113,6 +113,12 @@ Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backup
 
 ## Download and restore
 
+In **Backup History**, select **From** and **To** to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Binary programming files cannot be compared.
+
+Under **Manage archive**, save up to 2,000 characters of searchable notes or clear the field to remove them. Notes remain in history and are stored outside the encrypted ZIP. Keep secrets out of notes. **Set known-good baseline** designates one archive per device and blocks deletion and cleanup. Replacing or clearing it restores the old archive's regular retention settings. Use **Protect archive** to keep it independently.
+
+In **Backup History**, open **Manage archive** beside a download. Save comma-separated tags such as `baseline, ticket-123` or clear the field to remove them. Search for tags on the status page. **Protect archive** prevents manual deletion and automatic cleanup, including duplicate replacement. Protected copies are extra to the retention limit. Tags alone do not protect a copy. Removing protection makes it eligible for cleanup again. **Delete archive** permanently removes the stored ZIP after confirmation and preserves the attempt and its tags.
+
 To save a configuration you exported yourself, open **Device Backups → By Device**, click **Backup History** for that device, and use **Upload Backup**. The device can be in LibreNMS without SSH enrollment. Device Backups stores the original file inside a verified encrypted ZIP and applies its regular backup retention.
 
 ### Sensaphone WEB600

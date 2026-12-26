@@ -58,7 +58,7 @@ final class BackupControllerTest extends PluginTestCase {
         $save($other->getKey(), '2026-12-02 12:00:00', "# Built on Monday\nsame config\nntp clock-period 100\n# Generated yesterday\n");
         $save($other->getKey(), '2026-12-08 12:00:00', "# Built on Friday\nsame config\n# Generated today");
         $last = $save($device->getKey(), '2026-12-10 12:00:00', $updated);
-        $save($device->getKey(), '2026-12-12 12:00:00', "later configuration\n");
+        $later = $save($device->getKey(), '2026-12-12 12:00:00', "later configuration\n");
 
         $controller = new BackupController();
         $response = $controller->weeklyReport($this->request('/?run=' . $last['run'] . '&device=' . $device->getKey()));
@@ -85,6 +85,12 @@ final class BackupControllerTest extends PluginTestCase {
         $manual = $controller->compare($other->getKey());
         self::assertSame('', $manual->original->getData()['diff']);
 
+        $this->request('/?from=' . $before['id'] . '&to=' . $later['id']);
+        $selected = $controller->compare($device->getKey())->original->getData();
+        self::assertStringContainsString('-ntp server 192.0.2.1', $selected['diff']);
+        self::assertStringContainsString('+later configuration', $selected['diff']);
+        self::assertStringNotContainsString('fixture-context', $selected['diff']);
+
         $archive = $this->path('unfiltered-export.zip');
         $store->export($before['id'], $archive);
         $zip = new ZipArchive();
@@ -92,6 +98,39 @@ final class BackupControllerTest extends PluginTestCase {
         $zip->setPassword('test archive password');
         self::assertStringContainsString('ntp clock-period 100', $zip->getFromName('running-config.txt'));
         $zip->close();
+    }
+
+    public function testBaselineAndNotesInHistoryAndComparisonDeviceScope(): void {
+        $this->enableLayoutRendering();
+        $pagination = new \ReflectionClass(\Illuminate\Pagination\Paginator::class);
+        app('view')->addNamespace('pagination', dirname($pagination->getFileName()) . '/resources/views');
+        app('router')->get('/device/{device}', static fn () => '')->name('device.overview');
+        app('router')->getRoutes()->refreshNameLookups();
+        $device = $this->device(['hostname' => 'edge.example.test']);
+        $id = $device->getKey();
+        $store = new BackupStore();
+        $file = $this->path('sample.zip');
+        file_put_contents($file, 'fixture');
+        $data = [
+            'run_id' => $store->start(), 'device_id' => $id, 'hostname' => 'edge.example.test',
+            'profile' => 'timos', 'status' => 'success', 'sha256' => hash_file('sha256', $file),
+            'archive_bytes' => filesize($file),
+        ];
+        $first = $store->record($data, $file);
+        $store->record($data, $file);
+        $foreign = $store->record(array_replace($data, ['device_id' => $id + 1]), $file);
+        $store->manageArchive($id, $first, 'baseline');
+        $store->manageArchive($id, $first, 'notes', notes: 'Approved <change>');
+        $controller = new BackupController();
+        $this->request();
+        $html = $controller->history($id, new ManualBackupRequests())->render();
+        self::assertStringContainsString('Known-good baseline', $html);
+        self::assertStringContainsString('Approved &lt;change&gt;', $html);
+        self::assertStringContainsString('Compare selected', $html);
+
+        $this->request("/?from=$first&to=$foreign");
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+        $controller->compare($id);
     }
 
     public function testDevicesAndHistoryIncludePendingRequestsForTheMatchingDevice(): void {

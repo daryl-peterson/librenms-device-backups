@@ -36,7 +36,7 @@ final class BackupComparison {
             $after = self::stageConfig($latestText);
             try {
                 $process = new Process([
-                    'diff', '-u', '--label', 'Previous', '--label', 'Latest', '--',
+                    'diff', '-u', '--label', 'From', '--label', 'To', '--',
                     stream_get_meta_data($before)['uri'], stream_get_meta_data($after)['uri'],
                 ]);
                 $process->setTimeout(5);

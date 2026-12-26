@@ -174,7 +174,8 @@ final class BackupStore {
     }
 
     private function expireArchives(int $device, int $limit, bool $programming): void {
-        $archives = $this->storedArchives($device, $programming);
+        $archives = $this->storedArchives($device, $programming)
+            ->whereNull('baseline_device_id')->where('archive_protected', false);
         $oldestKept = (clone $archives)->orderByDesc('id')->offset($limit - 1)->value('id');
         if ($oldestKept === null) {
             return;
@@ -184,9 +185,62 @@ final class BackupStore {
     }
 
     private function removeArchives(Builder $archives): void {
-        $this->db->table('device_backup_chunks')->whereIn('result_id', (clone $archives)->select('id'))->delete();
-        $archives->update(['sha256' => null, 'archive_bytes' => null]);
+        // Lock the same rows for chunk deletion and metadata updates, including duplicate cleanup.
+        $ids = $archives->whereNull('baseline_device_id')->where('archive_protected', false)->lockForUpdate()->pluck('id');
+        foreach ($ids->chunk(500) as $batch) {
+            $this->db->table('device_backup_chunks')->whereIn('result_id', $batch)->delete();
+            $this->db->table('device_backup_results')->whereIn('id', $batch)
+                ->update(['sha256' => null, 'archive_bytes' => null]);
+        }
     }
+
+    public function manageArchive(int $device, int $id, string $action, ?string $tags = null, ?string $notes = null): bool {
+        return $this->db->transaction(function () use ($device, $id, $action, $tags, $notes): bool {
+            $query = $this->db->table('device_backup_results')->where('device_id', $device)
+                ->where('id', $id)->where('status', 'success')->whereNotNull('sha256')->where('archive_bytes', '>', 0);
+            $row = (clone $query)->lockForUpdate()->first();
+            if (!$row) {
+                return false;
+            }
+
+            switch ($action) {
+                case 'notes':
+                    $notes = trim($notes ?? '');
+                    $query->update(['archive_notes' => $notes === '' ? null : $notes]);
+                    break;
+                case 'baseline':
+                    // The nullable unique key permits only one baseline per device.
+                    $this->db->table('device_backup_results')->where('baseline_device_id', $device)
+                        ->update(['baseline_device_id' => null]);
+                    $query->update(['baseline_device_id' => $device]);
+                    break;
+                case 'clear-baseline':
+                    $query->update(['baseline_device_id' => null]);
+                    break;
+                case 'tags':
+                    $labels = array_map('trim', explode(',', $tags ?? ''));
+                    $labels = array_unique(array_filter($labels, 'strlen'));
+                    $query->update(['archive_tags' => $labels ? implode(',', $labels) : null]);
+                    break;
+                case 'protect':
+                case 'unprotect':
+                    $query->update(['archive_protected' => $action === 'protect']);
+                    break;
+                case 'delete':
+                    if ($row->archive_protected || $row->baseline_device_id !== null) {
+                        return false;
+                    }
+                    $this->removeArchives($query);
+                    break;
+                default:
+                    return false;
+            }
+
+            return true;
+        }, 3);
+    }
+
+
     /**
      * Find a backup run by its ID.
      *
@@ -248,6 +302,8 @@ final class BackupStore {
             $query->where(function (Builder $query) use ($pattern): void {
                 $query->whereRaw("LOWER(results.hostname) LIKE ? ESCAPE '!'", [$pattern])
                     ->orWhereRaw("LOWER(results.profile) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(results.archive_notes) LIKE ? ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(results.archive_tags) LIKE ? ESCAPE '!'", [$pattern])
                     ->orWhereRaw("LOWER(results.error) LIKE ? ESCAPE '!'", [$pattern]);
             });
         }
@@ -294,6 +350,13 @@ final class BackupStore {
         return $id === null
             ? $this->excludeProgramming($query, 'results.profile')->orderByDesc('results.id')->first()
             : $query->where('results.id', $id)->first();
+    }
+
+    public function archiveChoices(int $device): Collection {
+        return $this->downloadable()->where('results.device_id', $device)
+            ->select('results.id', 'results.profile', 'results.archive_tags', 'results.baseline_device_id',
+                'runs.started_at as run_started_at')
+            ->orderByDesc('results.id')->get();
     }
 
     public function recentDownloads(int $device): Collection {

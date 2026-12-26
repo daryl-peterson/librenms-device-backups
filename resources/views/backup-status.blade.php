@@ -92,7 +92,7 @@
                 <input type="hidden" name="direction" value="{{ $direction }}">
                 <label for="backup-attempts-search" style="margin-left: .5em;">Search</label>
                 <input type="search" id="backup-attempts-search" name="search" class="form-control" value="{{ $search }}"
-                    placeholder="Device, profile, or details" maxlength="128">
+                    placeholder="Device, profile, tag, notes, or details" maxlength="128">
                 <label for="backup-status-filter" style="margin-left: .5em;">Status</label>
                 <select id="backup-status-filter" name="status" class="form-control">
                     <option value="">All</option>
