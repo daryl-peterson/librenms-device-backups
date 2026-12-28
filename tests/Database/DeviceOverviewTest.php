@@ -41,4 +41,29 @@ final class DeviceOverviewTest extends PluginTestCase {
         $this->plugin([]);
         self::assertFalse($overview->authorize($this->user, $device));
     }
+
+    public function testOverviewRendersIconActionsAndBackupStatusTogether(): void {
+        $this->enableLayoutRendering();
+        $device = $this->device(['os' => 'routeros']);
+        self::assertTrue(Target::save($device, $this->enrollment(['profile' => 'routeros'])));
+        $this->request();
+        $data = (new DeviceOverview())->data($device);
+        $data['latest'] = (object) ['run_id' => 54, 'run_started_at' => '2026-12-28 07:28:00'];
+        $data['manualRequest'] = (object) ['id' => 54, 'status' => 'success', 'request_error' => null];
+
+        $html = view('device-backups::device-overview', $data)->render();
+        $document = new \DOMDocument();
+        $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $actions = '//div[@class="device-backup-actions"]';
+        foreach (['Download Latest Backup', 'View Backup History', 'SSH Settings'] as $title) {
+            self::assertSame(1.0, $xpath->evaluate(
+                "count($actions/a[@title='$title' and @aria-label='$title' and i[@aria-hidden='true']])"
+            ));
+        }
+        self::assertSame(1.0, $xpath->evaluate(
+            "count($actions/form/button[@title='Run Backup' and i[@aria-hidden='true']])"
+        ));
+        self::assertSame('Succeeded', $xpath->evaluate("normalize-space($actions/p[@role='status']/a)"));
+    }
 }

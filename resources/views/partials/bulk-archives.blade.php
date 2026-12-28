@@ -18,7 +18,9 @@
         <label id="bulk-confirm" style="display:none">Type DELETE to permanently delete the selection
             <input type="text" name="confirm" class="form-control" autocomplete="off">
         </label>
-        <button type="submit" class="btn btn-primary">Apply</button>
+        <span style="display: inline-block" title="Apply the action to the selected archives">
+            <button type="submit" class="btn btn-primary">Apply</button>
+        </span>
     </div>
     <label><input type="checkbox" id="bulk-all"> Select all archives on this page</label>
     <span id="bulk-count" aria-live="polite"></span>

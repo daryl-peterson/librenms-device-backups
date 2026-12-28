@@ -148,6 +148,7 @@ final class BackupControllerTest extends PluginTestCase {
         app('router')->getRoutes()->refreshNameLookups();
         $device = $this->device(['hostname' => 'edge.example.test']);
         $id = $device->getKey();
+        self::assertTrue(Target::save($device, $this->enrollment()));
         $store = new BackupStore();
         $file = $this->path('sample.zip');
         file_put_contents($file, 'fixture');
@@ -165,6 +166,20 @@ final class BackupControllerTest extends PluginTestCase {
         $controller = new BackupController();
         $this->request();
         $html = $controller->history($id, new ManualBackupRequests())->render();
+        $document = new \DOMDocument();
+        $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new \DOMXPath($document);
+        $actions = '//div[@class="backup-history-actions"]';
+        foreach (['Download Latest Backup', 'Device Overview', 'Backup Settings'] as $title) {
+            self::assertSame(1.0, $xpath->evaluate(
+                "count($actions/a[@title='$title' and @aria-label='$title' and i[@aria-hidden='true'] and normalize-space(.)=''])"
+            ));
+        }
+        self::assertSame(1.0, $xpath->evaluate("count($actions/form/button[@title='Run Backup'])"));
+        self::assertSame(1.0, $xpath->evaluate(
+            "count($actions/following-sibling::form[1][input[@type='file']]"
+                . "/button[@title='Upload Backup' and @aria-label='Upload Backup' and i[@aria-hidden='true'] and normalize-space(.)=''])"
+        ));
         self::assertStringContainsString('Known-good baseline', $html);
         self::assertStringContainsString('Approved &lt;change&gt;', $html);
         self::assertStringContainsString('Compare selected', $html);

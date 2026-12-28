@@ -9,7 +9,7 @@
     </form>
 @endif
 @if ($manualRequest)
-    <p class="help-block" role="status">
+    <p class="help-block" role="status" @style(['margin: 0' => $inlineStatus ?? false])>
         <a href="{{ route('device-backups.backups.status', ['run' => $manualRequest->id]) }}"
             title="View backup run #{{ $manualRequest->id }}">
             @include('device-backups::partials.backup-status-badge', ['state' => $manualRequest->status])
