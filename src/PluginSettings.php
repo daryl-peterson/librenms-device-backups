@@ -276,6 +276,18 @@ class PluginSettings {
         });
     }
 
+    /** Claim a queued update exactly once, even with multiple scheduler workers. */
+    public function transitionUpdate(?array $expected, array $next): bool {
+        return $this->updateSettings(static function (array $settings) use ($expected, $next): ?array {
+            if (($settings['plugin_update'] ?? null) !== $expected) {
+                return null;
+            }
+
+            $settings['plugin_update'] = $next;
+            return $settings;
+        });
+    }
+
     /**
      * Save the database connection settings to the plugin settings.
      *

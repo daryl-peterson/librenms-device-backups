@@ -27,6 +27,11 @@ Route::middleware(['web', 'auth', 'can:plugin.admin'])->group(function () use ($
     Route::get("plugin/$plugin/settings", [PluginController::class, 'settings'])
         ->name("$plugin.settings");
 
+    Route::post("plugin/$plugin/settings/update/check", [PluginController::class, 'checkUpdate'])
+        ->name("$plugin.update-check");
+    Route::post("plugin/$plugin/settings/update/install", [PluginController::class, 'installUpdate'])
+        ->name("$plugin.update-install");
+
     // Test connection route
     Route::post("plugin/$plugin/settings/test-connection", [PluginController::class, 'testConnection'])
         ->name("$plugin.test-connection");

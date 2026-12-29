@@ -24,6 +24,7 @@ use DRP\DeviceBackups\TraitHidePrivates;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\PluginDb;
 use DRP\DeviceBackups\PluginSettings;
+use DRP\DeviceBackups\PluginUpdater;
 use DRP\DeviceBackups\TraitValidateAdmin;
 
 /**
@@ -70,17 +71,43 @@ class PluginController extends Controller {
     public function settings(): View {
         $this->validateAdmin();
 
+        $updater = app(PluginUpdater::class);
+        $release = $updater->cached();
         $database = PluginSettings::databaseSettings($this->plugin->settings);
         unset($database['password']);
 
         return view("{$this->plugin->name}::settings", [
             'plugin' => $this->plugin,
             'database' => $database,
+            'release' => $release,
+            'updateAvailable' => $updater->newer($release['version'] ?? null),
+            'managedInstall' => $updater->managed(),
+            'updateJob' => $this->plugin->settings['plugin_update'] ?? null,
             'databaseSaved' => PluginSettings::hasSavedDatabase($this->plugin->settings),
             'databaseReady' => PluginDb::isReady($this->plugin->settings),
             'archivePasswordSaved' => PluginSettings::hasSavedArchivePassword($this->plugin->settings),
             'debugEnabled' => $this->plugin->settings[BackupDebugLog::SETTINGS_KEY] ?? false,
         ]);
+    }
+
+    public function checkUpdate(PluginUpdater $updater): RedirectResponse {
+        $this->validateAdmin();
+        $latest = $updater->check();
+        return redirect()->route('device-backups.settings')->with(
+            $latest ? 'success' : 'error',
+            $latest ? "Latest stable release: v$latest." : 'Could not check Packagist. Try again later.'
+        );
+    }
+
+    public function installUpdate(Request $request, PluginUpdater $updater): RedirectResponse {
+        $this->validateAdmin();
+        abort_unless(PluginData::getPluginModel()?->plugin_active, 404);
+        $data = $request->validate(['version' => ['required', 'string'], 'confirm' => ['accepted']]);
+        $queued = $updater->queue($data['version'], (int) auth()->id());
+        return redirect()->route('device-backups.settings')->with(
+            $queued ? 'success' : 'error',
+            $queued ? 'Update queued for the LibreNMS scheduler.' : 'Update unavailable or already pending. Check for updates again.'
+        );
     }
 
     public function saveDebugLogging(Request $request): RedirectResponse {

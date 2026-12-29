@@ -30,6 +30,7 @@ use DRP\DeviceBackups\Console\ExportBackup;
 use DRP\DeviceBackups\Console\ProcessManualBackups;
 use DRP\DeviceBackups\Console\RunBackups;
 use DRP\DeviceBackups\Console\VerifyBackups;
+use DRP\DeviceBackups\Console\UpdatePlugin;
 use DRP\DeviceBackups\Hooks\DeviceOverview;
 use DRP\DeviceBackups\Hooks\Menu;
 use DRP\DeviceBackups\Hooks\Page;
@@ -79,6 +80,8 @@ class PluginProvider extends ServiceProvider {
             PLUGIN_NAME . '.backups.weekly-report',
             PLUGIN_NAME . '.debug-settings',
             PLUGIN_NAME . '.debug-download',
+            PLUGIN_NAME . '.update-check',
+            PLUGIN_NAME . '.update-install',
         ])) {
             return;
         }
@@ -126,11 +129,16 @@ class PluginProvider extends ServiceProvider {
             }
 
             if ($this->app->runningInConsole()) {
-                $this->commands([ConfigureBackup::class, ExportBackup::class, ProcessManualBackups::class, RunBackups::class, VerifyBackups::class]);
+                $this->commands([ConfigureBackup::class, ExportBackup::class, ProcessManualBackups::class, RunBackups::class, VerifyBackups::class, UpdatePlugin::class]);
 
                 if ($pluginManager->pluginEnabled($pluginName)) {
                     $this->app->booted(function () {
                         $settings = PluginData::getSettings();
+                        $scheduler = $this->app->make(Schedule::class);
+                        $scheduler->command('device-backups:update', ['--check'])->dailyAt('04:17')->withoutOverlapping();
+                        if (($settings['plugin_update']['status'] ?? null) === 'queued') {
+                            $scheduler->command('device-backups:update')->everyMinute()->withoutOverlapping(15);
+                        }
                         if (!PluginDb::isReady($settings)) {
                             return;
                         }

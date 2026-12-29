@@ -8,6 +8,8 @@
     @component($plugin->name . '::layouts.panel', ['plugin' => $plugin])
         @includeIf($plugin->name . '::partials.author', ['plugin' => $plugin])
 
+        @include('device-backups::partials.plugin-update')
+
         @unless ($databaseReady)
             <p class="alert alert-info" role="status">
                 {{ $databaseSaved

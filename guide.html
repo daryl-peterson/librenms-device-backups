@@ -94,8 +94,16 @@
 ./lnms plugin:add daryl-peterson/librenms-device-backups dev-main
 ./lnms plugin:enable device-backups</code></pre>
 <p>During installation, Laravel's package discovery clears a route cache that is missing the <strong>Device Backups</strong> required routes. If you pull route changes into a symlinked checkout, run <code>./lnms route:clear</code> and reload LibreNMS.</p>
+<h2 id="plugin-updates">Plugin updates</h2>
+<p>The LibreNMS scheduler checks Packagist daily at 04:17 for stable releases. Administrators can also open <strong>Device Backups → Settings → Plugin updates</strong> and click <strong>Check for updates</strong>. Checks never install software automatically.</p>
+<ol type="1">
+<li>Review the release notes and choose a maintenance window. On a standard Composer installation, confirm the version and click <strong>Update to v…</strong>. This pins the package to that exact release, replacing any existing version constraint or <code>dev-main</code>.</li>
+<li>The scheduler waits for the backup lock, verifies that the approved version is still the latest stable release, then runs <code>lnms plugin:add</code> as the scheduler account. Requests expire after 30 minutes.</li>
+<li>Reload <strong>Settings</strong> to check the result and run any pending migrations before resuming backups. If the update fails, verify the installed version, scheduler operation, Packagist connectivity and Composer write permissions before retrying.</li>
+</ol>
+<p>Linked checkouts and Git working trees support checks only. Update them from their source. For older versions without these controls, install a release containing the updater using the installation instructions above first.</p>
 <h2 id="configure-the-backup-database-and-archive-password">Configure the backup database and archive password</h2>
-<p><strong>Upgrading from v0.2.23 to v0.2.24?</strong> No new migrations are required. For upgrades with pending migrations, open <strong>Device Backups → Settings</strong> and run <strong>Run Migrations</strong> before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.</p>
+<p><strong>Upgrading from v0.2.24 to v0.2.25?</strong> No new migrations are required. For upgrades with pending migrations, open <strong>Device Backups → Settings</strong> and run <strong>Run Migrations</strong> before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.</p>
 <ol type="1">
 <li>Open <strong>Device Backups → Settings</strong> and enter the credentials for the separate MySQL or MariaDB database. Click <strong>Test and Save Settings</strong>. The plugin saves the credentials after it verifies the connection.</li>
 <li>Click <strong>Run Migrations</strong> to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.</li>
@@ -143,7 +151,8 @@
 <p>The backup panel refreshes while it shows queued or running backups or pending integrity checks. It stops when the work finishes. Filters and pagination stay in place. Refresh pauses in hidden tabs and while you edit fields, select archives, prepare an upload or open an archive editor. Finish or undo edits, clear selections and close the editor to resume.</p>
 <p>Changing this interval only affects the display. The LibreNMS scheduler still processes requests on its own schedule. If a request stays queued, check the scheduler with <code>./lnms schedule:list</code>.</p>
 <h2 id="cli-commands">CLI commands</h2>
-<pre class="bash"><code>./lnms device-backups:configure DEVICE_ID
+<pre class="bash"><code>./lnms device-backups:update --check
+./lnms device-backups:configure DEVICE_ID
 ./lnms device-backups:run DEVICE_ID --check
 ./lnms device-backups:run DEVICE_ID
 ./lnms device-backups:process-requests --check
