@@ -1,5 +1,6 @@
-<div data-refresh-view="{{ $refreshView }}" style="display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-left:auto">
-    <small role="status"></small>
+<div data-refresh-view="{{ $refreshView }}" style="display:none; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-left:auto">
+    <small data-last-refresh hidden></small>
+    <small><span role="status">Initializing…</span><span aria-hidden="true" data-countdown></span></small>
     <label style="margin:0; font-weight:normal">
         <i class="fa fa-refresh" aria-hidden="true"></i> Auto-refresh
         <select class="form-control input-sm" style="display:inline-block; width:auto">
@@ -14,7 +15,10 @@
     (() => {
         const controls = document.currentScript.previousElementSibling;
         const interval = controls.querySelector('select');
-        const message = controls.querySelector('small');
+        const message = controls.querySelector('[role="status"]');
+        const countdown = controls.querySelector('[data-countdown]');
+        const last = controls.querySelector('[data-last-refresh]');
+        const icon = controls.querySelector('.fa-refresh');
         const panel = controls.closest('.panel');
         const key = 'device-backups.refreshSeconds';
         let timer, request;
@@ -32,17 +36,36 @@
             });
         }
 
-        function schedule() {
+        function schedule(failed = false) {
             clearTimeout(timer);
-            message.textContent = '';
-            if (document.hidden || !panel.isConnected || !Number(interval.value) || !panel.querySelector('[data-backup-pending]')) return;
-            message.textContent = editing(panel.querySelector('.panel-body')) ? 'Paused while editing' : 'Waiting for updates';
-            timer = setTimeout(refresh, Number(interval.value) * 1000);
+            icon.classList.remove('fa-spin');
+            countdown.textContent = '';
+            if (!panel.isConnected) return;
+            const pending = panel.querySelector('[data-backup-pending]');
+            controls.style.display = pending ? 'flex' : 'none';
+            if (!pending) return;
+            if (!Number(interval.value)) return message.textContent = 'Off';
+            if (document.hidden) return message.textContent = 'Paused';
+            const due = Date.now() + Number(interval.value) * 1000;
+            function tick() {
+                if (!panel.isConnected) return;
+                const remaining = Math.ceil((due - Date.now()) / 1000);
+                if (remaining <= 0) return refresh();
+                const paused = editing(panel.querySelector('.panel-body'));
+                const state = paused ? 'Paused while editing' : failed ? 'Refresh failed · Retrying' : 'Next refresh';
+                if (message.textContent !== state) message.textContent = state;
+                countdown.textContent = paused ? '' : ' in ' + remaining + 's';
+                timer = setTimeout(tick, 1000);
+            }
+            tick();
         }
 
         async function refresh() {
             const body = panel.querySelector('.panel-body');
             if (document.hidden || !panel.isConnected || editing(body)) return schedule();
+            countdown.textContent = '';
+            message.textContent = 'Refreshing…';
+            icon.classList.add('fa-spin');
             const controller = new AbortController();
             request = controller;
             const timeout = setTimeout(() => controller.abort(), 30000);
@@ -60,6 +83,8 @@
                 // Reuse the page's delegated handlers. Never execute scripts from the response.
                 next.querySelectorAll('script').forEach(script => script.remove());
                 body.replaceWith(next);
+                last.textContent = 'Last refreshed ' + new Date().toLocaleTimeString();
+                last.hidden = false;
                 document.dispatchEvent(new Event('device-backups:refreshed'));
             } catch {
                 failed = true;
@@ -67,8 +92,7 @@
                 clearTimeout(timeout);
                 if (request === controller) {
                     request = null;
-                    schedule();
-                    if (failed) message.textContent = 'Refresh failed · retrying';
+                    schedule(failed);
                 }
             }
         }
@@ -89,7 +113,7 @@
         });
         document.addEventListener('visibilitychange', restart);
         window.addEventListener('pageshow', restart);
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', schedule);
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', restart);
         else schedule();
     })();
 </script>

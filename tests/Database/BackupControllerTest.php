@@ -237,7 +237,16 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertSame(filesize($file), $usage['protectedBytes']);
         self::assertSame(1, $usage['baselines']);
         self::assertSame(1, $usage['devices']->total());
-        self::assertStringContainsString('Backup storage', $storage->render());
+        $html = $storage->render();
+        self::assertStringContainsString('Backup storage', $html);
+        self::assertStringContainsString('Check All Archives', $html);
+        self::assertStringContainsString('Last integrity check: 2026-12-26 10:15:30 UTC', $html);
+        $request = $this->request('/?search=' . $id, 'POST');
+        $controller->verifyAll($request);
+        $controller->verifyAll($request);
+        self::assertSame(3, $controller->storage($this->request())->getData()['queued']);
+        self::assertSame(3, DB::table('device_backup_audit')->where('action', 'Integrity check requested')
+            ->where('username', 'network-admin')->count());
         $store->manageArchive($this->user, $id, $first + 1, 'delete');
         self::assertSame(2, $controller->storage($this->request())->getData()['archives']);
 

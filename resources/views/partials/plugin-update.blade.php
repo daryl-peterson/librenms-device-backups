@@ -3,7 +3,7 @@
     @if ($release)
         <p>
             @if ($release['version'])
-                <span class="label {{ $updateAvailable ? 'label-info' : 'label-success' }}">
+                <span style="margin-right: 8px" class="label {{ $updateAvailable ? 'label-info' : 'label-success' }}">
                     {{ $updateAvailable ? 'Update available' : 'Up to date' }}
                 </span>
                 <a href="https://github.com/daryl-peterson/librenms-device-backups/releases/tag/v{{ $release['version'] }}"

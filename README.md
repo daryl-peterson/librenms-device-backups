@@ -4,7 +4,7 @@ Device Backups is a LibreNMS plugin for backing up network device configurations
 
 [Project site](https://daryl-peterson.github.io/librenms-device-backups/) · [Setup and usage guide](https://daryl-peterson.github.io/librenms-device-backups/guide.html)
 
-**New in v0.2.25** · [Check for stable releases](#plugin-updates) and approve updates from Settings. Upgrading from v0.2.24 requires no new database migrations.
+**New in v0.2.26** · [Check all archives](#storage) from Storage and follow pending work with the [auto-refresh countdown](#auto-refresh). Upgrading from v0.2.25 requires no new database migrations.
 
 ## License & Support
 
@@ -48,7 +48,7 @@ Linked checkouts and Git working trees support checks only. Update them from the
 
 ## Configure the backup database and archive password
 
-**Upgrading from v0.2.24 to v0.2.25?** No new migrations are required. For upgrades with pending migrations, open **Device Backups → Settings** and run **Run Migrations** before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.
+**Upgrading from v0.2.25 to v0.2.26?** No new migrations are required. For upgrades with pending migrations, open **Device Backups → Settings** and run **Run Migrations** before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
@@ -106,6 +106,8 @@ Open **Device Backups → Status**. The first three cards summarize attempts in 
 ### Auto-refresh
 
 Use **Auto-refresh** in the panel header to choose **5, 10, 15, 30 or 60 seconds**, or **Off**. The default is **15 seconds**. Your browser remembers the selection across Status, By Device, Backup History, Storage and the device overview widget.
+
+The countdown shows when the next refresh is due. **Last refreshed** shows the browser’s local time after a successful panel refresh, even if the counts stay the same. The controls appear only when this view shows pending work, even if auto-refresh is set to **Off**. A failed refresh retries automatically. On Storage, **Last integrity check** changes only when an archive check finishes.
 
 The backup panel refreshes while it shows queued or running backups or pending integrity checks. It stops when the work finishes. Filters and pagination stay in place. Refresh pauses in hidden tabs and while you edit fields, select archives, prepare an upload or open an archive editor. Finish or undo edits, clear selections and close the editor to resume.
 
@@ -208,6 +210,8 @@ Open **Storage** to see retained encrypted ZIP sizes, protected copies and unpro
 ![Storage totals, protected bytes and integrity counts by device](screenshots/storage.png)
 
 *See how much storage each device uses and which checks are still pending.*
+
+Click **Check All Archives** to queue all retained archives across all devices, even when a search is active. Already queued archives keep their place. The scheduler processes up to 10 checks per minute. **Last integrity check** shows the most recent completed check on any retained archive, including failures. It shows **Never** until the first result is available.
 
 ## Integrity checks
 

@@ -56,6 +56,8 @@ final class BackupAttemptsTest extends PluginTestCase {
         $status = fn() => HTMLDocument::createFromString($this->backupStatus([])->render(), LIBXML_NOERROR);
         $document = $status();
         $control = $document->querySelector('[data-refresh-view="backup-status"]');
+        self::assertNotNull($control->querySelector('[data-countdown][aria-hidden="true"]'));
+        self::assertNotNull($control->querySelector('[data-last-refresh][hidden]'));
         self::assertSame('15', $control->querySelector('option[selected]')->getAttribute('value'));
         self::assertNotNull($control->querySelector('option[value="0"]'));
         self::assertNotNull($document->querySelector('.device-backups-panel [data-backup-pending]'));

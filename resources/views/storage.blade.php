@@ -41,6 +41,18 @@
             <strong>{{ number_format($failed) }} failed</strong> · {{ number_format($checked - $failed) }} passed ·
             {{ number_format($archives - $checked) }} unchecked · {{ number_format($queued) }} queued
         </p>
+        @if (session()->has('success'))
+            @include($plugin->name . '::layouts.flash-messages')
+        @endif
+        <form method="post" class="backup-actions"
+              action="{{ route('device-backups.backups.storage.verify', ['search' => $search, 'page' => $devices->currentPage()]) }}">
+            @csrf
+            <button type="submit" class="btn btn-primary" @disabled($archives <= $queued)>
+                <i class="fa fa-search" aria-hidden="true"></i> Check All Archives
+            </button>
+            <span>Last integrity check: {{ $lastChecked ? \DRP\DeviceBackups\Helper::localTime($lastChecked, 'Y-m-d H:i:s T') : 'Never' }}</span>
+        </form>
+        <p class="help-block">Checks cover all devices, regardless of search. The scheduler processes up to 10 archives per minute.</p>
         @if ($failed)
             <p>Open the affected device’s history to review failed checks. Verify another copy before relying on these archives.</p>
         @endif

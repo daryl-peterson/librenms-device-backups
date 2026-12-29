@@ -75,6 +75,7 @@ class PluginProvider extends ServiceProvider {
             PLUGIN_NAME . '.backups.status',
             PLUGIN_NAME . '.backups.upload',
             PLUGIN_NAME . '.backups.storage',
+            PLUGIN_NAME . '.backups.storage.verify',
             PLUGIN_NAME . '.backups.manage',
             PLUGIN_NAME . '.backups.bulk',
             PLUGIN_NAME . '.backups.weekly-report',

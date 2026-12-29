@@ -433,6 +433,20 @@ final class BackupController extends Controller {
         ], $error === null ? 200 : 422, ['Cache-Control' => 'private, no-store']);
     }
 
+    public function verifyAll(Request $request): RedirectResponse {
+        $store = $this->store();
+        try {
+            $count = $store->queueAllIntegrityChecks(Auth::user());
+        } catch (QueryException) {
+            return $this->backupDatabaseSettings();
+        }
+
+        return redirect()->route('device-backups.backups.storage', [
+            'search' => $this->searchTerm($request->query('search')),
+            'page' => max(1, $request->integer('page', 1)),
+        ])->with('success', $count ? "New integrity checks queued: $count." : 'No additional archives to queue.');
+    }
+
     public function storage(Request $request): View|RedirectResponse {
         $store = $this->store();
         try {
@@ -461,6 +475,7 @@ final class BackupController extends Controller {
             'protectedBytes' => $usage->sum('protected_bytes'),
             'protectedCount' => $usage->sum('protected_count'),
             'baselines' => $usage->sum('baselines'),
+            'lastChecked' => $usage->max('last_checked'),
             'checked' => $usage->sum('checked_count'),
             'queued' => $usage->sum('queued_count'),
             'failed' => $usage->sum('failed_count'),

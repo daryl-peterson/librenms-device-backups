@@ -474,6 +474,25 @@ final class BackupStore {
             : $query->where('results.id', $id)->first();
     }
 
+    public function queueAllIntegrityChecks(Authenticatable $actor): int {
+        return $this->db->transaction(function () use ($actor): int {
+            $count = 0;
+            $requested = now('UTC');
+            $this->db->table('device_backup_results')
+                ->where('status', 'success')->whereNotNull('sha256')->where('archive_bytes', '>', 0)
+                ->whereNull('integrity_requested_at')->select('id', 'device_id')->lockForUpdate()
+                ->chunkById(100, function ($rows) use ($actor, $requested, &$count): void {
+                    $count += $this->db->table('device_backup_results')->whereIn('id', $rows->pluck('id'))
+                        ->update(['integrity_requested_at' => $requested]);
+                    $events = $rows->map(fn($row) => $this->auditEvent(
+                        $row->device_id, $row->id, 'Integrity check requested', $actor
+                    ));
+                    $this->db->table('device_backup_audit')->insert($events->all());
+                });
+            return $count;
+        });
+    }
+
     /** Scheduled passes prioritize user requests and bound work per minute. */
     public function integrityCandidates(?int $device, bool $scheduled, bool $weekly): iterable {
         $query = $this->db->table('device_backup_results')
@@ -533,6 +552,7 @@ final class BackupStore {
             ->selectRaw("SUM(CASE WHEN $protected THEN 1 ELSE 0 END) AS protected_count")
             ->selectRaw("SUM(CASE WHEN $protected THEN archive_bytes ELSE 0 END) AS protected_bytes")
             ->selectRaw('COUNT(baseline_device_id) AS baselines')
+            ->selectRaw('MAX(integrity_checked_at) AS last_checked')
             ->selectRaw('COUNT(integrity_checked_at) AS checked_count, COUNT(integrity_requested_at) AS queued_count')
             ->selectRaw('SUM(CASE WHEN integrity_passed = 0 THEN 1 ELSE 0 END) AS failed_count');
 
