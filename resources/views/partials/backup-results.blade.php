@@ -1,6 +1,7 @@
 @php
     $showRun = $showRun ?? true;
-    $bulk = !$showDevice && isset($device) && \Illuminate\Support\Facades\Route::has('device-backups.backups.bulk');
+    $canVerify = ($showDevice || isset($device)) && \Illuminate\Support\Facades\Route::has('device-backups.backups.bulk');
+    $bulk = !$showDevice && $canVerify;
     $canManage = !$showDevice && isset($device) && \Illuminate\Support\Facades\Route::has('device-backups.backups.manage');
     $columns = array_filter([
         'select' => $bulk ? 'Select' : null,
@@ -108,23 +109,33 @@
                                 $tooltip = $queued ? 'Integrity check queued' : ($checked ? 'Recheck integrity' : 'Queue an integrity check');
                                 $tooltip .= ' for archive #' . $result->id . ($checked ? ' — ' . $lastCheck : '');
                             @endphp
-                            @if ($bulk)
+                            @if ($canVerify)
                                 <form method="post" style="display: inline-block; vertical-align: middle; margin: 0"
-                                    action="{{ route('device-backups.backups.bulk', ['device' => $deviceId]) }}">
+                                    action="{{ route('device-backups.backups.bulk', ['device' => $result->device_id]) }}">
                                     @csrf
                                     <input type="hidden" name="archives[]" value="{{ $result->id }}">
+                                    @if ($showDevice)
+                                        <input type="hidden" name="from" value="status">
+                                        @foreach ($attemptQuery as $field => $value)
+                                            @if ($value !== null)
+                                                <input type="hidden" name="{{ $field }}" value="{{ $value }}">
+                                            @endif
+                                        @endforeach
+                                    @endif
                                     <input type="hidden" name="page" value="{{ $results->currentPage() }}">
                                     <button type="{{ $queued ? 'button' : 'submit' }}" class="btn btn-{{ $color }}"
                                         name="action" value="verify" title="{{ $tooltip }}" aria-label="{{ $tooltip }}"
-                                        @if ($queued) aria-disabled="true" @endif>
+                                        @if ($queued) data-backup-pending aria-disabled="true" @endif>
                                         <i class="fa fa-{{ $icon }}" aria-hidden="true"></i>
                                     </button>
                                 </form>
                             @else
                                 @if ($queued)
-                                    <div class="text-info">Check queued</div>
-                                @endif
-                                @if ($checked)
+                                    <span class="text-{{ $checked ? $color : 'info' }}" role="img"
+                                        title="{{ $tooltip }}" aria-label="{{ $tooltip }}" style="margin-right: 6px">
+                                        <i class="fa fa-{{ $icon }} fa-lg" aria-hidden="true"></i>
+                                    </span>
+                                @elseif ($checked)
                                     <div class="text-{{ $color }}">Checksum {{ $lastCheck }}</div>
                                 @endif
                             @endif
@@ -164,16 +175,16 @@
 
 @if ($canManage)
     <script>
-        document.querySelectorAll('[data-archive-toggle]').forEach(button => {
-            const openLabel = button.title;
-            button.addEventListener('click', () => {
-                const row = document.getElementById(button.getAttribute('aria-controls'));
-                row.hidden = !row.hidden;
-                button.setAttribute('aria-expanded', String(!row.hidden));
-                button.title = row.hidden ? openLabel : 'Close archive settings';
-                button.setAttribute('aria-label', button.title);
-                button.classList.toggle('active', !row.hidden);
-            });
+        document.addEventListener('click', event => {
+            const button = event.target.closest('[data-archive-toggle]');
+            if (!button) return;
+            button.dataset.openLabel ??= button.title;
+            const row = document.getElementById(button.getAttribute('aria-controls'));
+            row.hidden = !row.hidden;
+            button.setAttribute('aria-expanded', String(!row.hidden));
+            button.title = row.hidden ? button.dataset.openLabel : 'Close archive settings';
+            button.setAttribute('aria-label', button.title);
+            button.classList.toggle('active', !row.hidden);
         });
     </script>
 @endif

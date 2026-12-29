@@ -1,7 +1,7 @@
 @extends('layouts.librenmsv1')
 
 @section('content')
-    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
+    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin, 'refreshView' => 'backup-device'])
         <h3>{{ $hostname }} <small>Device #{{ $deviceId }}</small></h3>
         @include($plugin->name . '::layouts.flash-messages')
         <div class="backup-history-actions">

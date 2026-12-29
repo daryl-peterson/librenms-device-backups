@@ -15,7 +15,7 @@
 @endpush
 
 @section('content')
-    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
+    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin, 'refreshView' => 'backup-devices'])
         <div style="font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">Backups by Device</div>
         @include($plugin->name . '::layouts.flash-messages')
         <form method="GET" action="{{ route($plugin->name . '.backups.devices') }}" class="form-inline">

@@ -28,12 +28,12 @@
 </form>
 <script>
     (() => {
-        const form = document.getElementById('bulk-archives');
-        const action = document.getElementById('bulk-action');
-        const all = document.getElementById('bulk-all');
-        const boxes = () => Array.from(document.querySelectorAll('input[form="bulk-archives"]'));
         function update() {
-            const rows = boxes();
+            const form = document.getElementById('bulk-archives');
+            if (!form) return;
+            const action = document.getElementById('bulk-action');
+            const all = document.getElementById('bulk-all');
+            const rows = Array.from(document.querySelectorAll('input[form="bulk-archives"]'));
             const count = rows.filter(row => row.checked).length;
             const deleting = action.value === 'delete';
             const tagging = action.value.endsWith('-tags');
@@ -48,14 +48,13 @@
             form.querySelector('button').disabled = count === 0;
             form.querySelector('button').className = deleting ? 'btn btn-danger' : 'btn btn-primary';
         }
-        all.addEventListener('change', () => {
-            boxes().forEach(row => row.checked = all.checked);
-            update();
-        });
-        action.addEventListener('change', update);
         document.addEventListener('change', event => {
-            if (event.target.matches('input[form="bulk-archives"]')) update();
+            if (event.target.id === 'bulk-all') {
+                document.querySelectorAll('input[form="bulk-archives"]').forEach(row => row.checked = event.target.checked);
+            }
+            if (event.target.matches('#bulk-action, #bulk-all, input[form="bulk-archives"]')) update();
         });
+        document.addEventListener('device-backups:refreshed', update);
         window.addEventListener('pageshow', update);
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', update);
         else update();

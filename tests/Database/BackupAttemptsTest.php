@@ -49,6 +49,167 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertSame('started', $this->backupStatus(['sort' => 'archive'])->getData()['sort']);
     }
 
+    public function testRefreshControlTracksVisiblePendingWork(): void {
+        $this->registerViewFixtures();
+        $store = new BackupStore();
+        $run = $store->start();
+        $status = fn() => HTMLDocument::createFromString($this->backupStatus([])->render(), LIBXML_NOERROR);
+        $document = $status();
+        $control = $document->querySelector('[data-refresh-view="backup-status"]');
+        self::assertSame('15', $control->querySelector('option[selected]')->getAttribute('value'));
+        self::assertNotNull($control->querySelector('option[value="0"]'));
+        self::assertNotNull($document->querySelector('.device-backups-panel [data-backup-pending]'));
+        $store->finish($run, false, 'sent');
+        self::assertNull($status()->querySelector('.device-backups-panel [data-backup-pending]'));
+
+        $device = $this->device();
+        [$id] = $this->storedArchive($device);
+        $store->manageArchive($this->user, $device->getKey(), $id, 'verify');
+        self::assertNotNull($status()->querySelector('button[data-backup-pending]'));
+        $store->verifyStoredArchive($store->findDownload($device->getKey(), $id));
+        self::assertNull($status()->querySelector('.device-backups-panel [data-backup-pending]'));
+    }
+
+    public function testStatusIntegrityButtonsAndRecheck(): void {
+        $this->registerViewFixtures();
+        $this->session->put('preferences.timezone', 'America/Chicago');
+        $device = $this->device();
+        [$id] = $this->storedArchive($device);
+        foreach ([1 => ['success', 'check', 'Passed'], 0 => ['danger', 'times', 'Failed']] as $passed => [$color, $icon, $label]) {
+            DB::table('device_backup_results')->where('id', $id)->update([
+                'integrity_checked_at' => '2026-12-29 12:00:00', 'integrity_passed' => $passed,
+            ]);
+            $document = HTMLDocument::createFromString($this->backupStatus(['status' => 'success'])->render(), LIBXML_NOERROR);
+            $button = $document->querySelector("#backup-attempts button.btn-$color .fa-$icon")->parentElement;
+            self::assertSame("Recheck integrity for archive #$id — $label on 2026-12-29 06:00:00 CST", $button->getAttribute('title'));
+            self::assertSame('verify', $button->getAttribute('value'));
+            self::assertSame('status', $button->parentElement->querySelector('input[name="from"]')->getAttribute('value'));
+        }
+        $response = (new BackupController())->bulk($this->request('/', 'POST', [
+            'from' => 'status', 'action' => 'verify', 'archives' => [$id], 'status' => 'success', 'page' => 2,
+        ]), $device);
+        self::assertStringContainsString('status=success&page=2#backup-attempts', $response->getTargetUrl());
+        self::assertNotNull((new BackupStore())->findDownload($device->getKey(), $id)->integrity_requested_at);
+    }
+
+    public function testWeeklySummaryUsesCompletedRunsAndKeepsOlderLastSuccess(): void {
+        $this->registerViewFixtures();
+        $store = new BackupStore();
+        self::assertNull($store->statusSummary()['rate']);
+        self::assertNull($store->statusSummary()['last']);
+        $old = $store->start();
+        $recent = $store->start();
+        $running = $store->start();
+        $store->finish($old, false, 'sent');
+        DB::table('device_backup_runs')->where('id', $old)->update(['finished_at' => now('UTC')->subDays(8)]);
+        foreach ([$old => ['success'], $recent => ['success', 'unchanged', 'failed'], $running => ['failed']] as $run => $states) {
+            foreach ($states as $index => $state) {
+                $store->record(['run_id' => $run, 'device_id' => $index + 1, 'hostname' => 'edge', 'status' => $state]);
+            }
+        }
+        $store->finish($recent, true, 'sent');
+        $view = $this->backupStatus(['status' => 'failed', 'runs_page' => 2]);
+        $summary = $view->getData()['summary'];
+        self::assertSame(66.7, $summary['rate']);
+        self::assertSame(1, $summary['unchanged']);
+        self::assertSame(1, $summary['failed']);
+        self::assertSame($old, $summary['last']->id);
+        $document = HTMLDocument::createFromString($view->render(), LIBXML_NOERROR);
+        self::assertCount(4, $document->querySelectorAll('.backup-summary dd'));
+        self::assertStringContainsString("run=$old#backup-attempts", $document->querySelector('.backup-summary a')->getAttribute('href'));
+    }
+
+    public function testCompactManualRunAndDuration(): void {
+        $this->registerViewFixtures();
+        $run = (new BackupStore())->start();
+        DB::table('device_backup_runs')->where('id', $run)->update([
+            'requested_device_id' => 18, 'requested_at' => '2026-12-28 23:58:00',
+            'started_at' => '2026-12-28 23:59:30', 'finished_at' => '2026-12-29 00:00:35', 'status' => 'success',
+        ]);
+        $document = HTMLDocument::createFromString($this->backupStatus(['run' => $run])->render(), LIBXML_NOERROR);
+        $row = $document->querySelector('tbody tr');
+        self::assertSame("#$run", trim($row->querySelector('td')->textContent));
+        self::assertSame("Manual run #$run · Device #18", $row->querySelector('a')->getAttribute('title'));
+        self::assertSame('1m 05s', trim($row->querySelector('td:nth-child(4)')->textContent));
+        self::assertStringContainsString('Device #18', $document->querySelector('#backup-attempts')->textContent);
+        self::assertSame('—', Helper::runDuration('2026-12-28 00:00:00', null));
+        self::assertSame('37s', Helper::runDuration('2026-12-28 00:00:00', '2026-12-28 00:00:37'));
+        self::assertSame('25h 02m 03s', Helper::runDuration('2026-12-28 00:00:00', '2026-12-29 01:02:03'));
+    }
+
+    public function testPositiveCountsFilterAttemptsByRunAndOutcome(): void {
+        $this->registerViewFixtures();
+        $store = new BackupStore();
+        $run = $store->start();
+        $columns = [6 => 'success', 7 => 'unchanged', 8 => 'failed'];
+        foreach ($columns as $device => $outcome) {
+            $store->record(['run_id' => $run, 'device_id' => $device, 'hostname' => 'edge', 'status' => $outcome]);
+        }
+        $store->finish($run, true, 'sent');
+        $store->finish($store->start(), false, 'sent');
+        $view = $this->backupStatus(['search' => 'other', 'status' => 'success']);
+        $document = HTMLDocument::createFromString($view->render(), LIBXML_NOERROR);
+        foreach ($columns as $column => $outcome) {
+            $links = $document->querySelectorAll("tbody td:nth-child($column) a");
+            self::assertCount(1, $links);
+            self::assertSame('1', $links[0]->textContent);
+            $url = $links[0]->getAttribute('href');
+            self::assertStringEndsWith('#backup-attempts', $url);
+            parse_str(parse_url($url, PHP_URL_QUERY), $filters);
+            self::assertSame((string) $run, $filters['run']);
+            self::assertSame($outcome, $filters['status']);
+            self::assertArrayNotHasKey('search', $filters);
+            $results = $this->backupStatus($filters)->getData()['results'];
+            self::assertSame([$outcome], $results->getCollection()->pluck('status')->all());
+        }
+    }
+
+    public function testRunBadgesAndReportEmailIcons(): void {
+        $this->registerViewFixtures();
+        $store = new BackupStore();
+        $states = [
+            'sent' => ['sent', '#24833c'],
+            'not_sent' => ['not sent', '#c9302c'],
+            'failed' => ['delivery failed', '#c9302c'],
+            'not_configured' => ['not configured', '#c79500'],
+            'pending' => ['pending', '#707780'],
+        ];
+        foreach ($states as $state => $expected) {
+            $store->finish($store->start(), $state === 'failed', $state, $state === 'not_configured' ? null : $state);
+        }
+        $document = HTMLDocument::createFromString($this->backupStatus([])->render(), LIBXML_NOERROR);
+        foreach ($states as $state => [$description, $color]) {
+            $alert = 'Change alert ' . $description;
+            $bell = $document->querySelector('.fa-bell[title="' . $alert . '"]');
+            self::assertNotNull($bell);
+            self::assertSame($alert, $bell->getAttribute('aria-label'));
+            self::assertSame('color: ' . $color, $bell->getAttribute('style'));
+            $label = 'Report email ' . $description;
+            $icon = $document->querySelector('.fa-envelope[title="' . $label . '"]');
+            self::assertNotNull($icon);
+            self::assertSame($label, $icon->getAttribute('aria-label'));
+            self::assertSame('color: ' . $color, $icon->getAttribute('style'));
+        }
+        $success = $document->querySelector('.label-success');
+        $failed = $document->querySelector('.label-danger');
+        self::assertSame('Success', trim($success->textContent));
+        self::assertSame('Failed', trim($failed->textContent));
+        self::assertSame($success->getAttribute('style'), $failed->getAttribute('style'));
+    }
+
+    public function testQueuedCheckTooltip(): void {
+        $this->registerViewFixtures();
+        $device = $this->device();
+        [$id] = $this->storedArchive($device);
+        (new BackupStore())->manageArchive($this->user, $device->getKey(), $id, 'verify');
+        $document = HTMLDocument::createFromString($this->backupStatus([])->render(), LIBXML_NOERROR);
+        $clock = $document->querySelector('#backup-attempts button[aria-disabled="true"] .fa-clock-o');
+        self::assertNotNull($clock);
+        $label = "Integrity check queued for archive #$id";
+        self::assertSame($label, $clock->parentElement->getAttribute('title'));
+        self::assertSame($label, $clock->parentElement->getAttribute('aria-label'));
+    }
+
     public function testStatusFiltersAndRendersUnchangedAttempts(): void {
         $this->registerViewFixtures();
         $store = new BackupStore();

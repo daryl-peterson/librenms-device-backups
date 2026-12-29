@@ -70,6 +70,8 @@
   <a href="#installing">Install</a>
   <a href="#run-and-monitor-backups">Run backups</a>
   <a href="#weekly-configuration-reports">Weekly report</a>
+  <a href="#status-dashboard">Status dashboard</a>
+  <a href="#auto-refresh">Auto-refresh</a>
   <a href="#backup-history">History</a>
   <a href="#compare-backups">Compare backups</a>
   <a href="#configuration-change-alerts">Alerts</a>
@@ -93,7 +95,7 @@
 ./lnms plugin:enable device-backups</code></pre>
 <p>During installation, Laravel's package discovery clears a route cache that is missing the <strong>Device Backups</strong> required routes. If you pull route changes into a symlinked checkout, run <code>./lnms route:clear</code> and reload LibreNMS.</p>
 <h2 id="configure-the-backup-database-and-archive-password">Configure the backup database and archive password</h2>
-<p><strong>Upgrading?</strong> Open <strong>Device Backups → Settings</strong> and run <strong>Run Migrations</strong> before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.</p>
+<p><strong>Upgrading from v0.2.23 to v0.2.24?</strong> No new migrations are required. For upgrades with pending migrations, open <strong>Device Backups → Settings</strong> and run <strong>Run Migrations</strong> before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.</p>
 <ol type="1">
 <li>Open <strong>Device Backups → Settings</strong> and enter the credentials for the separate MySQL or MariaDB database. Click <strong>Test and Save Settings</strong>. The plugin saves the credentials after it verifies the connection.</li>
 <li>Click <strong>Run Migrations</strong> to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.</li>
@@ -103,12 +105,12 @@
 <p>Click <strong>Send Test Email</strong> to check delivery to the address currently in the field before saving it.</p>
 <p>After changing the database connection, click <strong>Test and Save Settings</strong>, then <strong>Run Migrations</strong>. If an update adds a migration, run it from Settings before resuming backups.</p>
 <h2 id="enroll-a-device-and-check-ssh">Enroll a device and check SSH</h2>
-<p>Open <strong>Device Backups → SSH Status</strong>, find the device, and click <strong>Configure SSH</strong> or <strong>Edit SSH</strong>. The device overview also links to <strong>SSH Settings</strong>.</p>
+<p>Open <strong>Device Backups → SSH Status</strong>, find the device, and click <strong>Configure Backup</strong> or <strong>Edit Backup Settings</strong>. The device overview also links to <strong>SSH Settings</strong>.</p>
 <ol type="1">
 <li>Choose a backup profile and enter the username, password, and port for the device's existing SSH account.</li>
 <li>Enter the verified SHA256 host key fingerprint. <strong>Read Host Key</strong> shows the fingerprint the device presents. Compare it with the device console or another trusted source before saving it.</li>
 <li>For switch profiles that require a CLI hostname, enter the name shown in the device prompt. Supply an enable password if the SSH account needs it to read the configuration. EdgeSwitch detects its CLI prompt automatically.</li>
-<li>Click <strong>Save SSH Settings</strong>, then <strong>Test Saved SSH Settings</strong>. The SSH Status page shows the last result and check time for each device. Manual tests and backup runs both update it.</li>
+<li>Click <strong>Save Backup Settings</strong>, then <strong>Test Saved SSH Settings</strong>. The SSH Status page shows the last result and check time for each device. Manual tests and backup runs both update it.</li>
 </ol>
 <p>The plugin encrypts the saved SSH credentials. When editing an enrolled device, leave the password field blank to keep the saved password. <strong>Remove Enrollment</strong> stops future backups and keeps the device's stored archives.</p>
 <figure><a href="screenshots/ssh-status.png"><img src="screenshots/ssh-status.png" alt="Successful SSH connection with settings and test buttons" loading="lazy"></a><figcaption>Check the last SSH result or test the connection again.</figcaption></figure>
@@ -125,8 +127,21 @@
 <p>An existing <code>DEVICE_BACKUPS_SCHEDULED=true</code> setting supplies the Friday 6 p.m. America/Chicago schedule until you save a schedule in the web interface.</p>
 <p>To troubleshoot a backup, open <strong>Device Backups → Settings</strong> and click <strong>Enable Debug Logging</strong>. Run a backup for the affected device, then use <strong>Download Debug Log</strong> on the same page. The log includes a device ID, run ID, outcome, and stage timings for each attempt. It excludes credentials, SSH transcripts, and configuration output. The log starts fresh when it reaches 256 KiB. <strong>Disable Debug Logging</strong> stops logging new runs and keeps the current log available for download.</p>
 <p>For switch profiles that require a <strong>CLI Hostname</strong>, enter the hostname from the device prompt without the trailing <code>#</code> or <code>&gt;</code>. Hostname matching ignores letter case.</p>
-<figure><a href="screenshots/backup-status.png"><img src="screenshots/backup-status.png" alt="Backup runs and attempts with report email and change alert status" loading="lazy"></a><figcaption>Check the outcome of a run and filter individual backup attempts.</figcaption></figure>
 <figure><a href="screenshots/by-device.png"><img src="screenshots/by-device.png" alt="Device list with enrollment, latest attempt and action buttons" loading="lazy"></a><figcaption>Use the eye icon to open backup history for an enrolled device.</figcaption></figure>
+<h3 id="status-dashboard">Status dashboard</h3>
+<p>Open <strong>Device Backups → Status</strong>. The first three cards summarize attempts in runs that finished in the past seven days, regardless of table filters or pagination. <strong>Success rate</strong> includes successful and unchanged attempts. A dash means there were no completed attempts. <strong>Failed backups</strong> and <strong>Unchanged configs</strong> show separate counts. <strong>Last successful run</strong> links to the most recent successful run, even if it was over a week ago.</p>
+<ul>
+<li><strong>Run</strong> opens the attempts for that run. Hover over a manual run number to see the device ID. The selected run details link to its device history.</li>
+<li><strong>Duration</strong> shows elapsed time between Started and Finished. Unfinished runs show a dash.</li>
+<li><strong>Success</strong>, <strong>No change</strong> and <strong>Failed</strong> counts link to the matching attempts. Choosing a nonzero count clears the search so you see every match for that run. Use <strong>Clear Filters</strong> to return to all attempts.</li>
+<li><strong>Report Email</strong> uses an envelope and <strong>Change Alert</strong> uses a bell. Hover over either for the delivery status. Green means sent, yellow means unconfigured and gray means pending. Red means no message was sent or delivery failed. Check the tooltip to tell which. A manual run can skip the scheduled report, and a run with no changes can skip an alert.</li>
+<li><strong>Archive</strong> in Backup Attempts has the same <a href="#backup-history">integrity and download controls</a> as Backup History. Click the integrity icon to request a check without leaving Status. Hover over a completed check to see its result and local timestamp.</li>
+</ul>
+<figure><a href="screenshots/backup-status.png"><img src="screenshots/backup-status.png" alt="Backup runs and attempts in the earlier Status layout" loading="lazy"></a><figcaption>Earlier Status layout. Version 0.2.24 adds summary cards, run durations, clickable counts and delivery icons.</figcaption></figure>
+<h3 id="auto-refresh">Auto-refresh</h3>
+<p>Use <strong>Auto-refresh</strong> in the panel header to choose <strong>5, 10, 15, 30 or 60 seconds</strong>, or <strong>Off</strong>. The default is <strong>15 seconds</strong>. Your browser remembers the selection across Status, By Device, Backup History, Storage and the device overview widget.</p>
+<p>The backup panel refreshes while it shows queued or running backups or pending integrity checks. It stops when the work finishes. Filters and pagination stay in place. Refresh pauses in hidden tabs and while you edit fields, select archives, prepare an upload or open an archive editor. Finish or undo edits, clear selections and close the editor to resume.</p>
+<p>Changing this interval only affects the display. The LibreNMS scheduler still processes requests on its own schedule. If a request stays queued, check the scheduler with <code>./lnms schedule:list</code>.</p>
 <h2 id="cli-commands">CLI commands</h2>
 <pre class="bash"><code>./lnms device-backups:configure DEVICE_ID
 ./lnms device-backups:run DEVICE_ID --check
@@ -237,7 +252,7 @@
 </tr>
 <tr>
 <td>Clock</td>
-<td>A check is queued. The color reflects the previous result, if any. Refresh after the scheduler runs.</td>
+<td>A check is queued. The color reflects the previous result, if any. Auto-refresh updates the result after the scheduler runs.</td>
 </tr>
 <tr>
 <td>Light blue download</td>
@@ -280,7 +295,7 @@
 <p>Open <strong>Storage</strong> to see retained encrypted ZIP sizes, protected copies and unprotected copies. Baselines count toward protected storage once, even when explicitly protected. Search by hostname or device ID and select a device to manage its backups. Totals cover all devices regardless of search and exclude database overhead.</p>
 <figure><a href="screenshots/storage.png"><img src="screenshots/storage.png" alt="Storage totals, protected bytes and integrity counts by device" loading="lazy"></a><figcaption>See how much storage each device uses and which checks are still pending.</figcaption></figure>
 <h2 id="integrity-checks">Integrity checks</h2>
-<p>Run <strong>Settings → Run Migrations</strong> after upgrading. In <strong>Backup History</strong>, select one or more stored archives and apply <strong>Check integrity</strong>. The LibreNMS scheduler processes up to ten archives per minute, prioritizing requests. Refresh the page to see the most recent check time and result. Enable <strong>Check backup integrity weekly</strong> in Settings to also check unverified archives and recheck copies after seven days. Large collections may take longer. This option is off by default.</p>
+<p>Run <strong>Settings → Run Migrations</strong> after upgrading. In <strong>Backup History</strong>, select one or more stored archives and apply <strong>Check integrity</strong>. The LibreNMS scheduler processes up to ten archives per minute, prioritizing requests. Hover over the integrity icon to see the most recent check time and result. Enable <strong>Check backup integrity weekly</strong> in Settings to also check unverified archives and recheck copies after seven days. Large collections may take longer. This option is off by default.</p>
 <p><strong>Storage</strong> shows passed, failed, unchecked and queued counts. Queued checks can overlap the other counts. A check streams stored chunks in order and compares their total size and SHA-256 digest with the values recorded at capture. It does not test decryption, restore a configuration or modify the archive. If a check fails, verify another copy, investigate database storage and collect a fresh backup. If the latest archive failed verification, the next successful capture stores a fresh copy even when the configuration is unchanged. Protected archives and baselines remain in place. The audit log records requests, manual results, failures and recovery.</p>
 <p>To run checks immediately from the LibreNMS directory, use <code>./lnms device-backups:verify</code> for all retained archives or <code>./lnms device-backups:verify --device=12</code> for one device. The command exits unsuccessfully if any check fails.</p>
 <h2 id="bulk-management">Bulk management</h2>

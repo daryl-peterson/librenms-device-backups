@@ -64,6 +64,6 @@ final class DeviceOverviewTest extends PluginTestCase {
         self::assertSame(1.0, $xpath->evaluate(
             "count($actions/form/button[@title='Run Backup' and i[@aria-hidden='true']])"
         ));
-        self::assertSame('Succeeded', $xpath->evaluate("normalize-space($actions/p[@role='status']/a)"));
+        self::assertSame('Success', $xpath->evaluate("normalize-space($actions/p[@role='status']/a)"));
     }
 }

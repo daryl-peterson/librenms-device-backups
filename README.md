@@ -4,6 +4,8 @@ Device Backups is a LibreNMS plugin for backing up network device configurations
 
 [Project site](https://daryl-peterson.github.io/librenms-device-backups/) · [Setup and usage guide](https://daryl-peterson.github.io/librenms-device-backups/guide.html)
 
+**New in v0.2.24** · [Review backup health](#status-dashboard), filter results by run and [automatically refresh pending work](#auto-refresh). Upgrading from v0.2.23 requires no new database migrations.
+
 ## License & Support
 
 This project is open-source under the [MIT License](LICENSE). If this plugin helps simplify your LibreNMS device backups, consider supporting future development via [GitHub Sponsors](https://github.com/sponsors/daryl-peterson).
@@ -36,7 +38,7 @@ During installation, Laravel's package discovery clears a route cache that is mi
 
 ## Configure the backup database and archive password
 
-**Upgrading?** Open **Device Backups → Settings** and run **Run Migrations** before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.
+**Upgrading from v0.2.23 to v0.2.24?** No new migrations are required. For upgrades with pending migrations, open **Device Backups → Settings** and run **Run Migrations** before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
@@ -49,12 +51,12 @@ After changing the database connection, click **Test and Save Settings**, then *
 
 ## Enroll a device and check SSH
 
-Open **Device Backups → SSH Status**, find the device, and click **Configure SSH** or **Edit SSH**. The device overview also links to **SSH Settings**.
+Open **Device Backups → SSH Status**, find the device, and click **Configure Backup** or **Edit Backup Settings**. The device overview also links to **SSH Settings**.
 
 1. Choose a backup profile and enter the username, password, and port for the device's existing SSH account.
 2. Enter the verified SHA256 host key fingerprint. **Read Host Key** shows the fingerprint the device presents. Compare it with the device console or another trusted source before saving it.
 3. For switch profiles that require a CLI hostname, enter the name shown in the device prompt. Supply an enable password if the SSH account needs it to read the configuration. EdgeSwitch detects its CLI prompt automatically.
-4. Click **Save SSH Settings**, then **Test Saved SSH Settings**. The SSH Status page shows the last result and check time for each device. Manual tests and backup runs both update it.
+4. Click **Save Backup Settings**, then **Test Saved SSH Settings**. The SSH Status page shows the last result and check time for each device. Manual tests and backup runs both update it.
 
 The plugin encrypts the saved SSH credentials. When editing an enrolled device, leave the password field blank to keep the saved password. **Remove Enrollment** stops future backups and keeps the device's stored archives.
 
@@ -77,9 +79,27 @@ To troubleshoot a backup, open **Device Backups → Settings** and click **Enabl
 
 For switch profiles that require a **CLI Hostname**, enter the hostname from the device prompt without the trailing `#` or `>`. Hostname matching ignores letter case.
 
-![Backup runs and attempts with report email and change alert status](screenshots/backup-status.png)
+### Status dashboard
 
-*Check the outcome of a run and filter individual backup attempts.*
+Open **Device Backups → Status**. The first three cards summarize attempts in runs that finished in the past seven days, regardless of table filters or pagination. **Success rate** includes successful and unchanged attempts. A dash means there were no completed attempts. **Failed backups** and **Unchanged configs** show separate counts. **Last successful run** links to the most recent successful run, even if it was over a week ago.
+
+- **Run** opens the attempts for that run. Hover over a manual run number to see the device ID. The selected run details link to its device history.
+- **Duration** shows elapsed time between Started and Finished. Unfinished runs show a dash.
+- **Success**, **No change** and **Failed** counts link to the matching attempts. Choosing a nonzero count clears the search so you see every match for that run. Use **Clear Filters** to return to all attempts.
+- **Report Email** uses an envelope and **Change Alert** uses a bell. Hover over either for the delivery status. Green means sent, yellow means unconfigured and gray means pending. Red means no message was sent or delivery failed. Check the tooltip to tell which. A manual run can skip the scheduled report, and a run with no changes can skip an alert.
+- **Archive** in Backup Attempts has the same [integrity and download controls](#backup-history) as Backup History. Click the integrity icon to request a check without leaving Status. Hover over a completed check to see its result and local timestamp.
+
+![Backup runs and attempts in the earlier Status layout](screenshots/backup-status.png)
+
+*Earlier Status layout. Version 0.2.24 adds summary cards, run durations, clickable counts and delivery icons.*
+
+### Auto-refresh
+
+Use **Auto-refresh** in the panel header to choose **5, 10, 15, 30 or 60 seconds**, or **Off**. The default is **15 seconds**. Your browser remembers the selection across Status, By Device, Backup History, Storage and the device overview widget.
+
+The backup panel refreshes while it shows queued or running backups or pending integrity checks. It stops when the work finishes. Filters and pagination stay in place. Refresh pauses in hidden tabs and while you edit fields, select archives, prepare an upload or open an archive editor. Finish or undo edits, clear selections and close the editor to resume.
+
+Changing this interval only affects the display. The LibreNMS scheduler still processes requests on its own schedule. If a request stays queued, check the scheduler with `./lnms schedule:list`.
 
 ## CLI commands
 
@@ -140,7 +160,7 @@ Open **Device Backups → By Device → Backup History**. In the **Archive** col
 | --- | --- |
 | Gray magnifying glass | Queue the first integrity check. |
 | Green check or red X | The last check passed or failed. Hover for the date, time and time zone. Click to check again. |
-| Clock | A check is queued. The color reflects the previous result, if any. Refresh after the scheduler runs. |
+| Clock | A check is queued. The color reflects the previous result, if any. Auto-refresh updates the result after the scheduler runs. |
 | Light blue download | Download the encrypted ZIP. |
 | Blue gear | Open the full-width editor beneath that backup. Click again to close it. |
 
@@ -180,7 +200,7 @@ Open **Storage** to see retained encrypted ZIP sizes, protected copies and unpro
 
 ## Integrity checks
 
-Run **Settings → Run Migrations** after upgrading. In **Backup History**, select one or more stored archives and apply **Check integrity**. The LibreNMS scheduler processes up to ten archives per minute, prioritizing requests. Refresh the page to see the most recent check time and result. Enable **Check backup integrity weekly** in Settings to also check unverified archives and recheck copies after seven days. Large collections may take longer. This option is off by default.
+Run **Settings → Run Migrations** after upgrading. In **Backup History**, select one or more stored archives and apply **Check integrity**. The LibreNMS scheduler processes up to ten archives per minute, prioritizing requests. Hover over the integrity icon to see the most recent check time and result. Enable **Check backup integrity weekly** in Settings to also check unverified archives and recheck copies after seven days. Large collections may take longer. This option is off by default.
 
 **Storage** shows passed, failed, unchecked and queued counts. Queued checks can overlap the other counts. A check streams stored chunks in order and compares their total size and SHA-256 digest with the values recorded at capture. It does not test decryption, restore a configuration or modify the archive. If a check fails, verify another copy, investigate database storage and collect a fresh backup. If the latest archive failed verification, the next successful capture stores a fresh copy even when the configuration is unchanged. Protected archives and baselines remain in place. The audit log records requests, manual results, failures and recovery.
 

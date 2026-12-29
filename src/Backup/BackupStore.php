@@ -352,6 +352,29 @@ final class BackupStore {
         return $this->db->table('device_backup_runs')->where('id', $id)->first();
     }
 
+    public function statusSummary(): array {
+        $now = now('UTC')->toImmutable();
+        $counts = $this->db->table('device_backup_runs as runs')
+            ->join('device_backup_results as results', 'results.run_id', '=', 'runs.id')
+            ->whereBetween('runs.finished_at', [$now->subDays(7), $now])
+            ->selectRaw('results.status, COUNT(*) AS attempts')
+            ->groupBy('results.status')->pluck('attempts', 'status');
+        $unchanged = (int) $counts->get('unchanged', 0);
+        $failed = (int) $counts->get('failed', 0);
+        $completed = (int) $counts->get('success', 0) + $unchanged;
+        $total = $completed + $failed;
+
+        return [
+            'rate' => $total ? round(100 * $completed / $total, 1) : null,
+            'total' => $total,
+            'failed' => $failed,
+            'unchanged' => $unchanged,
+            'last' => $this->db->table('device_backup_runs')->where('status', 'success')
+                ->whereNotNull('finished_at')->orderByDesc('finished_at')->orderByDesc('id')
+                ->first(['id', 'finished_at']),
+        ];
+    }
+
     /**
      * Get a paginated list of backup runs.
      *

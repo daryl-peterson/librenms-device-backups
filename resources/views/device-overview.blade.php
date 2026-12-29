@@ -1,8 +1,9 @@
 <div class="panel panel-default">
 
-    <div class="panel-heading" style="display: flex; align-items: center; gap: 0.5rem;">
+    <div class="panel-heading" style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
         <i class="fa fa-floppy-o fa-2x" aria-hidden="true"></i>
         <span><strong>{{ $title }}</strong></span>
+        @include('device-backups::partials.auto-refresh', ['refreshView' => 'overview-' . $device->getKey()])
     </div>
     <div class="panel-body">
         @if ($latest)

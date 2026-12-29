@@ -73,6 +73,7 @@ final class BackupController extends Controller {
         try {
             return view($pname . '::backup-status', [
                 'plugin' => $this->plugin,
+                'summary' => $store->statusSummary(),
                 'runs' => $store->runs(),
                 'results' => $store->results(run: $run, status: $status, search: $search, sort: $sort, direction: $direction)
                     ->fragment('backup-attempts'),
@@ -186,9 +187,13 @@ final class BackupController extends Controller {
         $store = $this->store();
         Gate::authorize('view', $device);
         $id = (int) $device->getKey();
-        $redirect = redirect()->route('device-backups.backups.history', [
-            'device' => $id, 'page' => max(1, $request->integer('page', 1)),
-        ]);
+        $page = max(1, $request->integer('page', 1));
+        if ($request->input('from') === 'status' && $request->input('action') === 'verify') {
+            $filters = array_filter($request->only(['run', 'status', 'search', 'sort', 'direction', 'runs_page']), 'is_scalar');
+            $redirect = redirect()->to(route('device-backups.backups.status', $filters + ['page' => $page]) . '#backup-attempts');
+        } else {
+            $redirect = redirect()->route('device-backups.backups.history', ['device' => $id, 'page' => $page]);
+        }
         $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'archives' => 'required|array|min:1|max:25',
             'archives.*' => 'required|integer|min:1|distinct',
@@ -218,7 +223,7 @@ final class BackupController extends Controller {
         }
 
         $message = match ($data['action']) {
-            'verify' => 'Integrity checks queued. Refresh after the scheduler runs.',
+            'verify' => 'Integrity checks queued for the scheduler.',
             'delete' => 'Archives permanently deleted. Attempt history retained.',
             'protect' => 'Protection enabled.',
             'unprotect' => 'Separate protection removed. Baselines remain protected.',

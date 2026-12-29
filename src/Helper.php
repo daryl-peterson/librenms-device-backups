@@ -96,6 +96,22 @@ class Helper {
         return $date->format($format);
     }
 
+    /** Elapsed time between the recorded UTC timestamps, including runs longer than a day. */
+    public static function runDuration(?string $start, ?string $finish): string {
+        if ($start === null || $finish === null) {
+            return '—';
+        }
+        $seconds = CarbonImmutable::parse($finish, 'UTC')->getTimestamp()
+            - CarbonImmutable::parse($start, 'UTC')->getTimestamp();
+        if ($seconds < 0) {
+            return '—';
+        }
+        if ($seconds >= 3600) {
+            return sprintf('%dh %02dm %02ds', intdiv($seconds, 3600), intdiv($seconds % 3600, 60), $seconds % 60);
+        }
+        return $seconds >= 60 ? sprintf('%dm %02ds', intdiv($seconds, 60), $seconds % 60) : $seconds . 's';
+    }
+
     /** Format a backup timestamp for the current LibreNMS viewer. */
     public static function localTime(string|DateTimeInterface|null $timestamp, string $format = 'Y-m-d H:i:s'): string {
         if ($timestamp === null) {

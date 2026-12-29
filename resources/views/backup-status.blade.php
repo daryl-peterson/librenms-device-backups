@@ -1,5 +1,28 @@
 @extends('layouts.librenmsv1')
 
+@push('styles')
+    <style>
+        .backup-summary {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 10px;
+            margin: 0 0 20px;
+        }
+        .backup-summary > div {
+            padding: 8px 12px;
+            border: 1px solid rgba(128, 128, 128, .32);
+            border-left: 3px solid var(--accent);
+            border-radius: 5px;
+        }
+        .backup-summary dt { font-size: 13px; font-weight: 500; }
+        .backup-summary dt i { margin-right: 5px; color: var(--accent); }
+        .backup-summary dd { margin: 3px 0 0; font-size: 19px; font-weight: 600; line-height: 1.3; }
+        .backup-summary dd a { font-size: 15px; }
+        @media (max-width: 991px) { .backup-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 480px) { .backup-summary { grid-template-columns: 1fr; } }
+    </style>
+@endpush
+
 @section('content')
     @php
         $attemptQuery = [
@@ -12,7 +35,32 @@
         ];
     @endphp
 
-    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
+    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin, 'refreshView' => 'backup-status'])
+        <dl class="backup-summary" aria-label="Backup summary">
+            <div style="--accent: #24833c" title="Includes unchanged configurations across {{ number_format($summary['total']) }} attempts in completed runs">
+                <dt><i class="fa fa-check-circle" aria-hidden="true"></i>Success rate · 7 days</dt>
+                <dd>{{ $summary['rate'] === null ? '—' : $summary['rate'] . '%' }}</dd>
+            </div>
+            <div style="--accent: #c9302c">
+                <dt><i class="fa fa-exclamation-circle" aria-hidden="true"></i>Failed backups · 7 days</dt>
+                <dd>{{ number_format($summary['failed']) }}</dd>
+            </div>
+            <div style="--accent: #337ab7">
+                <dt><i class="fa fa-minus-circle" aria-hidden="true"></i>Unchanged configs · 7 days</dt>
+                <dd>{{ number_format($summary['unchanged']) }}</dd>
+            </div>
+            <div style="--accent: #737989">
+                <dt><i class="fa fa-clock-o" aria-hidden="true"></i>Last successful run</dt>
+                <dd>
+                    @if ($summary['last'])
+                        <a href="{{ route('device-backups.backups.status', ['run' => $summary['last']->id]) }}#backup-attempts"
+                            title="View attempts for run #{{ $summary['last']->id }}">{{ \DRP\DeviceBackups\Helper::localTime($summary['last']->finished_at) }}</a>
+                    @else
+                        —
+                    @endif
+                </dd>
+            </div>
+        </dl>
         <fieldset>
             <legend style="border: 0px; font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">Backup Runs
             </legend>
@@ -23,47 +71,75 @@
                             <th scope="col">Run</th>
                             <th scope="col">Started</th>
                             <th scope="col">Finished</th>
+                            <th scope="col">Duration</th>
                             <th scope="col">Status</th>
-                            <th scope="col">Succeeded</th>
+                            <th scope="col">Success</th>
                             <th scope="col">No change</th>
                             <th scope="col">Failed</th>
-                            <th scope="col">Report Email</th>
-                            <th scope="col">Change Alert</th>
+                            <th scope="col" class="text-center">Report Email</th>
+                            <th scope="col" class="text-center">Change Alert</th>
                         </tr>
                     </thead>
                     <tbody>
                         @forelse ($runs as $entry)
                             <tr>
-                                <td><a
+                                @php
+                                    $runLabel = $entry->requested_device_id
+                                        ? "Manual run #{$entry->id} · Device #{$entry->requested_device_id}"
+                                        : "View attempts for run #{$entry->id}";
+                                @endphp
+                                <td class="text-nowrap">
+                                    <a title="{{ $runLabel }}" aria-label="{{ $runLabel }}"
                                         href="{{ route('device-backups.backups.status', array_replace($attemptQuery, ['run' => $entry->id])) }}#backup-attempts">#{{ $entry->id }}</a>
-                                    @if ($entry->requested_device_id)
-                                        <small>
-                                            Manual · <a
-                                                href="{{ route('device-backups.backups.history', ['device' => $entry->requested_device_id]) }}">Device
-                                                #{{ $entry->requested_device_id }}</a>
-                                        </small>
-                                    @endif
                                 </td>
                                 <td>{{ $entry->status === 'queued' ? '—' : \DRP\DeviceBackups\Helper::localTime($entry->started_at) }}</td>
                                 <td>{{ \DRP\DeviceBackups\Helper::localTime($entry->finished_at) }}</td>
+                                <td class="text-nowrap">{{ \DRP\DeviceBackups\Helper::runDuration($entry->started_at, $entry->finished_at) }}</td>
                                 <td>@include($plugin->name . '::partials.backup-status-badge', [
                                     'state' => $entry->status,
                                 ])</td>
-                                <td>{{ $entry->succeeded }}</td>
-                                <td>{{ $entry->unchanged }}</td>
-                                <td>{{ $entry->failed }}</td>
-                                <td>@include($plugin->name . '::partials.backup-status-badge', [
-                                    'state' => $entry->email_status,
-                                ])</td>
-                                <td>@if ($entry->change_alert_status ?? null)
-                                    @include($plugin->name . '::partials.backup-status-badge', ['state' => $entry->change_alert_status])
-                                @else
-                                    —
-                                @endif</td>
+                                @foreach ([
+                                    'success' => [$entry->succeeded, 'successful', '#24833c'],
+                                    'unchanged' => [$entry->unchanged, 'unchanged', '#337ab7'],
+                                    'failed' => [$entry->failed, 'failed', '#c9302c'],
+                                ] as $outcome => [$count, $description, $countColor])
+                                    <td>
+                                        @if ($count > 0)
+                                            <a href="{{ route('device-backups.backups.status', array_replace($attemptQuery, [
+                                                'run' => $entry->id, 'status' => $outcome, 'search' => null,
+                                            ])) }}#backup-attempts" style="color: {{ $countColor }}; font-weight: bold; text-decoration: underline"
+                                                title="View {{ $description }} attempts for run #{{ $entry->id }}"
+                                                aria-label="View {{ $count }} {{ $description }} {{ $count == 1 ? 'attempt' : 'attempts' }} for run #{{ $entry->id }}">{{ $count }}</a>
+                                        @else
+                                            0
+                                        @endif
+                                    </td>
+                                @endforeach
+                                @php
+                                    $alertStatus = $entry->change_alert_status ?? (in_array($entry->status, ['queued', 'running'], true)
+                                        ? 'pending' : 'not_configured');
+                                @endphp
+                                @foreach (['envelope' => $entry->email_status, 'bell' => $alertStatus] as $icon => $delivery)
+                                    @php
+                                        [$color, $description] = match ($delivery) {
+                                            'sent' => ['#24833c', 'sent'],
+                                            'not_sent' => ['#c9302c', 'not sent'],
+                                            'failed' => ['#c9302c', 'delivery failed'],
+                                            'not_configured' => ['#c79500', 'not configured'],
+                                            'pending' => ['#707780', 'pending'],
+                                            default => ['#707780', 'status unknown'],
+                                        };
+                                        $label = ($icon === 'bell' ? 'Change alert ' : 'Report email ') . $description;
+                                    @endphp
+                                    <td class="text-center">
+                                        <span class="fa fa-{{ $icon }} fa-lg" role="img" tabindex="0"
+                                            style="color: {{ $color }}" title="{{ $label }}" aria-label="{{ $label }}"></span>
+                                    </td>
+                                @endforeach
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="9">No backup runs yet.</td>
+                                <td colspan="10">No backup runs yet.</td>
                             </tr>
                         @endforelse
                     </tbody>
@@ -77,8 +153,14 @@
             </legend>
 
 
+            @if (session()->has('success') || session()->has('error'))
+                @include($plugin->name . '::layouts.flash-messages')
+            @endif
             @if ($selectedRun?->requested_at)
                 <p>
+                    @if ($selectedRun->requested_device_id)
+                        <a href="{{ route('device-backups.backups.history', ['device' => $selectedRun->requested_device_id]) }}">Device #{{ $selectedRun->requested_device_id }}</a> ·
+                    @endif
                     Requested {{ \DRP\DeviceBackups\Helper::localTime($selectedRun->requested_at) }}
                     @include($plugin->name . '::partials.backup-status-badge', ['state' => $selectedRun->status])
                 </p>
@@ -102,7 +184,7 @@
                 <label for="backup-status-filter">Status</label>
                 <select id="backup-status-filter" name="status" class="form-control">
                     <option value="">All</option>
-                    <option value="success" @selected($status === 'success')>Succeeded</option>
+                    <option value="success" @selected($status === 'success')>Success</option>
                     <option value="unchanged" @selected($status === 'unchanged')>No change</option>
                     <option value="failed" @selected($status === 'failed')>Failed</option>
                 </select>

@@ -9,7 +9,7 @@
         };
         $percent = $bytes ? 100 * $protectedBytes / $bytes : 0;
     @endphp
-    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
+    @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin, 'refreshView' => 'storage'])
         <h3>Backup storage</h3>
         <p>Encrypted archives across all devices. Sizes exclude database indexes, history, and other database overhead.</p>
         <div class="row">
@@ -36,7 +36,7 @@
             </div>
             <p>{{ number_format($percent, 1) }}% of archive storage is protected.</p>
         @endif
-        <h4>Archive integrity</h4>
+        <h4 @if ($queued) data-backup-pending @endif>Archive integrity</h4>
         <p class="{{ $failed ? 'alert alert-danger' : '' }}">
             <strong>{{ number_format($failed) }} failed</strong> · {{ number_format($checked - $failed) }} passed ·
             {{ number_format($archives - $checked) }} unchecked · {{ number_format($queued) }} queued

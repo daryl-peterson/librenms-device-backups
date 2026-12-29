@@ -63,6 +63,9 @@
         <div class="panel panel-default">
             <div class="panel-heading">
                 @include($plugin->name . '::partials.breadcrumb')
+                @isset($refreshView)
+                    @include('device-backups::partials.auto-refresh')
+                @endisset
             </div>
             <div class="panel-body device-backups-panel">
                 {{ $slot }}

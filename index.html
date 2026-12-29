@@ -282,11 +282,14 @@
         <section class="grid" aria-labelledby="workflow">
             <div>
                 <h2 id="workflow">Run and review backups</h2>
+                <p>New in v0.2.24 · <a href="./guide.html#status-dashboard">Check the last seven days of backup activity</a> and jump to the last successful run.</p>
                 <ul class="features">
                     <li><a href="./guide.html#enroll-a-device-and-check-ssh">Enroll devices</a> from your LibreNMS inventory and
                         test their SSH settings.</li>
                     <li><a href="./guide.html#run-and-monitor-backups">Run backups on demand or on a schedule</a> and see which
                         devices succeeded or failed.</li>
+                    <li>Check run durations and email delivery. Select a count to see successful, unchanged or failed attempts for that run.</li>
+                    <li><a href="./guide.html#auto-refresh">Refresh pending backups and integrity checks automatically</a> every 15 seconds by default, or choose another interval.</li>
                     <li><a href="./guide.html#download-and-restore">Download verified AES-256 ZIP archives</a> from the device’s
                         backup history.</li>
                     <li><a href="./guide.html#supported-profiles">Check supported profiles</a> for network platforms and DNS or DHCP
@@ -295,7 +298,7 @@
             </div>
             <figure>
                 <a href="./screenshots/backup-status.png"><img src="./screenshots/backup-status.png" loading="lazy" alt="Backup runs and attempts with report email and change alert status"></a>
-                <figcaption>Check the outcome of a run and filter individual backup attempts.</figcaption>
+                <figcaption>Earlier Status layout. The updated dashboard adds summary cards, duration and delivery icons.</figcaption>
             </figure>
         </section>
         <section class="grid" aria-labelledby="review">
