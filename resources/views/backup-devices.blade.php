@@ -16,10 +16,10 @@
 
 @section('content')
     @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
-        <div style="font-size: 1.1em; font-weight: 600; margin-bottom: .5em;">Backups by Device</div>
+        <div style="font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">Backups by Device</div>
         @include($plugin->name . '::layouts.flash-messages')
         <form method="GET" action="{{ route($plugin->name . '.backups.devices') }}" class="form-inline">
-            <label for="backup-device-search" style="margin-left: .5em;">Find a Device</label>
+            <label for="backup-device-search">Find a Device</label>
             <input id="backup-device-search" name="search" class="form-control" value="{{ $search }}"
                 placeholder="Hostname or device ID">
             @if ($direction === 'desc')

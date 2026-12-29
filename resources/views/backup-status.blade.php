@@ -13,8 +13,8 @@
     @endphp
 
     @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
-        <fieldset style="margin: .5em;">
-            <legend style="border: 0px; font-size: 1.1em; font-weight: 600; margin-bottom: .5em;">Backup Runs
+        <fieldset>
+            <legend style="border: 0px; font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">Backup Runs
             </legend>
             <div class="table-responsive">
                 <table class="table table-striped">
@@ -71,8 +71,8 @@
             </div>
             {{ $runs->links('pagination::simple-bootstrap-3') }}
         </fieldset>
-        <fieldset id="backup-attempts" style="margin: .5em;">
-            <legend style="border: 0px; font-size: 1.1em; font-weight: 600; margin-bottom: .5em;">
+        <fieldset id="backup-attempts">
+            <legend style="border: 0px; font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">
                 {{ $run ? "Backup Attempts for Run #$run" : 'Backup Attempts' }}
             </legend>
 
@@ -96,10 +96,10 @@
                 @endif
                 <input type="hidden" name="sort" value="{{ $sort }}">
                 <input type="hidden" name="direction" value="{{ $direction }}">
-                <label for="backup-attempts-search" style="margin-left: .5em;">Search</label>
+                <label for="backup-attempts-search">Search</label>
                 <input type="search" id="backup-attempts-search" name="search" class="form-control" value="{{ $search }}"
                     placeholder="Device, profile, tag, notes, or details" maxlength="128">
-                <label for="backup-status-filter" style="margin-left: .5em;">Status</label>
+                <label for="backup-status-filter">Status</label>
                 <select id="backup-status-filter" name="status" class="form-control">
                     <option value="">All</option>
                     <option value="success" @selected($status === 'success')>Succeeded</option>

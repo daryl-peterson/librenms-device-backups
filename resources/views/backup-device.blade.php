@@ -1,21 +1,5 @@
 @extends('layouts.librenmsv1')
 
-@push('styles')
-    <style>
-        .backup-history-actions {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            margin-bottom: 10px;
-            overflow-x: auto;
-        }
-
-        .backup-history-actions > .help-block {
-            margin: 0;
-        }
-    </style>
-@endpush
-
 @section('content')
     @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin])
         <h3>{{ $hostname }} <small>Device #{{ $deviceId }}</small></h3>
@@ -55,7 +39,7 @@
             @include($plugin->name . '::partials.run-backup')
         </div>
         @if ($device && \Illuminate\Support\Facades\Route::has($plugin->name . '.backups.upload'))
-            <form class="form-inline tw:mb-4" method="POST" enctype="multipart/form-data"
+            <form class="form-inline" method="POST" enctype="multipart/form-data"
                 action="{{ route($plugin->name . '.backups.upload', ['device' => $deviceId]) }}">
                 @csrf
                 <label for="backup-configuration">{{ $isWeb600 ? 'Secondary programming.bin' : 'Configuration file' }}</label>
@@ -79,7 +63,7 @@
                 $reference = $choices->firstWhere('baseline_device_id', $deviceId) ?? $choices->get(1);
                 $target = $choices->firstWhere('id', '!=', $reference->id);
             @endphp
-            <form class="form-inline tw:mb-4" method="get" action="{{ route($plugin->name . '.backups.compare', ['device' => $deviceId]) }}">
+            <form class="form-inline" method="get" action="{{ route($plugin->name . '.backups.compare', ['device' => $deviceId]) }}">
                 <strong>{{ $profile }}</strong>
                 @foreach (['from' => $reference, 'to' => $target] as $field => $selected)
                     <label>{{ ucfirst($field) }}

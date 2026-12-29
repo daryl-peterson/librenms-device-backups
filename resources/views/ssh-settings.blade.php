@@ -132,24 +132,28 @@
                 </fieldset>
             </fieldset>
 
-            <button class="btn btn-primary" type="submit">Save Backup Settings</button>
-            <a class="btn btn-default" href="{{ route('device-backups.backups.ssh.index') }}">Back to SSH Status</a>
+            <div class="backup-actions">
+                <button class="btn btn-primary" type="submit">Save Backup Settings</button>
+                <a class="btn btn-default" href="{{ route('device-backups.backups.ssh.index') }}">Back to SSH Status</a>
+            </div>
         </form>
 
         @if ($enrolled)
             <hr>
-            <form method="POST" class="form-inline tw:inline-block"
-                action="{{ route('device-backups.backups.ssh.check', ['device' => $device->getKey()]) }}">
-                @csrf
-                <button type="submit" class="btn btn-default">{{ $web600 ? 'Test Modbus Connection' : 'Test Saved SSH Settings' }}</button>
-            </form>
-            <form method="POST" class="form-inline tw:inline-block"
-                action="{{ route('device-backups.backups.ssh.remove', ['device' => $device->getKey()]) }}"
-                onsubmit="return confirm('Remove the saved settings and stop backing up this device?')">
-                @csrf
-                @method('DELETE')
-                <button type="submit" class="btn btn-default">Remove Enrollment</button>
-            </form>
+            <div class="backup-actions">
+                <form method="POST"
+                    action="{{ route('device-backups.backups.ssh.check', ['device' => $device->getKey()]) }}">
+                    @csrf
+                    <button type="submit" class="btn btn-default">{{ $web600 ? 'Test Modbus Connection' : 'Test Saved SSH Settings' }}</button>
+                </form>
+                <form method="POST"
+                    action="{{ route('device-backups.backups.ssh.remove', ['device' => $device->getKey()]) }}"
+                    onsubmit="return confirm('Remove the saved settings and stop backing up this device?')">
+                    @csrf
+                    @method('DELETE')
+                    <button type="submit" class="btn btn-default">Remove Enrollment</button>
+                </form>
+            </div>
         @endif
     @endcomponent
 @endsection

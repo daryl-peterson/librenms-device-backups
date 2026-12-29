@@ -69,7 +69,9 @@
 <nav aria-label="Guide sections">
   <a href="#installing">Install</a>
   <a href="#run-and-monitor-backups">Run backups</a>
+  <a href="#weekly-configuration-reports">Weekly report</a>
   <a href="#backup-history">History</a>
+  <a href="#compare-backups">Compare backups</a>
   <a href="#configuration-change-alerts">Alerts</a>
   <a href="#storage">Storage</a>
   <a href="#integrity-checks">Integrity</a>
@@ -207,7 +209,13 @@
 <p>For MikroTik devices, enable SSH and use an account with SSH and configuration read access. The RouterOS profile uses a text export with RouterOS sensitive fields hidden. Keep separate copies of credentials, certificates, and other data the text export omits. SwOS has its own web backup workflow. <a href="https://manual.mikrotik.com/docs/getting-started/configuration-management/">RouterOS export and import</a> · <a href="https://help.mikrotik.com/docs/spaces/SWOS/pages/139526193/GPEN21%20series%20Manual">SwOS backup</a></p>
 <p>Classic airFiber support covers the <code>AF…#</code> SSH prompt. UniFi controller backups, airFiber 60, LTU, Telnet, and the deployment-specific SMx export are outside the current profiles. <a href="https://help.uisp.com/hc/en-us/articles/22591188157079-EdgeRouter-Archiving-and-Managing-the-Configuration-Files">EdgeRouter configuration files</a> · <a href="https://dl.ui.com/guides/edgemax/EdgeSwitch_CLI_Command_Reference_UG.pdf">EdgeSwitch CLI reference</a> · <a href="https://github.com/ytti/oxidized/tree/master/lib/oxidized/model">airOS and airFiber collectors</a> · <a href="https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi">UniFi backups</a></p>
 <h2 id="weekly-configuration-reports">Weekly configuration reports</h2>
-<p><strong>Device Backups → Weekly Report</strong> lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Comparisons omit <code>ntp clock-period</code> commands and lines starting with <code># Built on</code> or <code># Generated </code>, so diff line numbers refer to the filtered text. Keep enough backup versions to retain the archives needed for older comparisons.</p>
+<ol type="1">
+<li>Open <strong>Device Backups → Weekly Report</strong>, choose <strong>Week ending</strong>, and click <strong>Show Week</strong>.</li>
+<li>Check the summary counts. The table lists devices with changes or results that need review. Unchanged devices appear only in the totals.</li>
+<li>Click a device name to see capture dates and IDs. When a text comparison is available, use the <a href="#reading-a-comparison">comparison controls</a> to review changes. Select <strong>Print Comparison</strong> to print the device report.</li>
+</ol>
+<p>The report compares the last successful capture in the seven-day window with the last one before it. If there is no earlier capture, it uses the first capture in that week. A single capture with no prior history shows <strong>No earlier backup</strong>. To compare against a known-good baseline instead, use <a href="#compare-backups">Backup History</a>.</p>
+<p>Scheduled report emails include a seven-day summary and a link to the authenticated report. Configuration lines stay on the report page. Keep enough archives to review older weeks.</p>
 <figure><a href="screenshots/weekly-report.png"><img src="screenshots/weekly-report.png" alt="Weekly configuration report with no successful captures for the selected week" loading="lazy"></a><figcaption>If the week has no successful captures, choose a different ending date.</figcaption></figure>
 <h2 id="backup-history">Backup history</h2>
 <p>Open <strong>Device Backups → By Device → Backup History</strong>. In the <strong>Archive</strong> column, hover over a button for its action and archive ID.</p>
@@ -243,7 +251,29 @@
 </table></div>
 <figure><a href="screenshots/backup-history.png"><img src="screenshots/backup-history.png" alt="Device history with upload, bulk actions and archive buttons" loading="lazy"></a><figcaption>Select an archive for a bulk action or use the buttons on its row.</figcaption></figure>
 <h3 id="compare-backups">Compare backups</h3>
-<p>In <strong>Backup History</strong>, select <strong>From</strong> and <strong>To</strong> to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Click <strong>Compare selected</strong> to see the changes from the first selection to the second. Recognized secrets are redacted in the comparison. Review output before sharing. Binary programming files cannot be compared.</p>
+<p>In <strong>Backup History</strong>, select <strong>From</strong> and <strong>To</strong> to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Click <strong>Compare selected</strong> to see the changes from the first selection to the second. Binary programming files cannot be compared.</p>
+<h3 id="reading-a-comparison">Reading a comparison</h3>
+<p>Backup History and Weekly Report use the same side-by-side view. <strong>From</strong> appears on the left and <strong>To</strong> on the right. The counters show how many lines were added and removed. For example, replacing one command counts as one removal and one addition.</p>
+<div class="table-scroll"><table>
+<thead>
+<tr>
+<th>From #272 · red −</th>
+<th>To #351 · green +</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>42  − logging buffered errors</code></td>
+<td><code>42  + logging buffered warnings</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Changes only</strong> hides unchanged lines. Clear it to see nearby commands again.</li>
+<li><strong>Stack lines</strong> puts the two versions one above the other for long commands. Narrow screens use this layout automatically.</li>
+<li><strong>Full unified diff</strong> expands the complete text comparison. If the preview is truncated, the displayed counts cover only the first 3,001 diff lines.</li>
+</ul>
+<p>Line numbers refer to the filtered configurations. Comparisons omit <code>ntp clock-period</code> commands and lines beginning with <code># Built on</code> or <code># Generated </code>. Recognized secrets appear as <code>[redacted]</code>. Review the output before sharing or printing it.</p>
 <h2 id="configuration-change-alerts">Configuration change alerts</h2>
 <p>Set <strong>Settings → Configuration Change Alert Email</strong> and save to enable alerts independently of scheduled reports. Clear the address to disable them. Scheduled, command-line and on-demand collections send at most one alert per run. First captures, unchanged configurations and manual file uploads do not trigger alerts. Comparisons use the previous retained capture, even with a retention limit of one. Supported text profiles use the weekly report's noise filters. Other profiles report changes to fingerprinted archive contents. Failed text comparisons are flagged for review. Emails include device names, archive IDs and history links without configuration text. Check <strong>Status → Change Alert</strong> for delivery results.</p>
 <h2 id="storage">Storage</h2>

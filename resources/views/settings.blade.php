@@ -20,7 +20,7 @@
             @csrf
 
             <fieldset>
-                <legend style="border: 0px; font-size: 1.2em; font-weight: bold; margin-bottom: .5em;">Database Settings
+                <legend style="border: 0px; font-size: 1.2em; font-weight: bold; margin-bottom: var(--form-space);">Database Settings
                 </legend>
                 <div class="form-group">
                     <label for="database">Database</label>
@@ -89,14 +89,16 @@
                     that device. Attempt history is retained.</p>
             </div>
 
-            <button type="submit" class="btn btn-primary pull-right">Test and Save Settings</button>
-            <button id="device-backups-dbtest" type="submit" class="btn btn-primary pull-right" style="margin-right: 10px"
-                data-test-progress="Testing database connection…" data-test-fields="_token database host port username password"
-                formnovalidate formaction="{{ route($plugin->name . '.test-connection') }}">Test DB</button>
-            <button type="submit" class="btn btn-default pull-right" style="margin-right: 10px" data-test-progress="Sending test email…"
-                data-test-fields="_token backup_report_email" formnovalidate formaction="{{ route($plugin->name . '.test-email') }}">Send
-                Test
-                Email</button>
+            <div class="backup-actions">
+                <button type="submit" class="btn btn-primary">Test and Save Settings</button>
+                <button id="device-backups-dbtest" type="submit" class="btn btn-primary"
+                    data-test-progress="Testing database connection…" data-test-fields="_token database host port username password"
+                    formnovalidate formaction="{{ route($plugin->name . '.test-connection') }}">Test DB</button>
+                <button type="submit" class="btn btn-default" data-test-progress="Sending test email…"
+                    data-test-fields="_token backup_report_email" formnovalidate formaction="{{ route($plugin->name . '.test-email') }}">Send
+                    Test
+                    Email</button>
+            </div>
         </form>
 
         <form method="POST" action="{{ route($plugin->name . '.save-settings') }}">
@@ -125,7 +127,7 @@
         @if (\Illuminate\Support\Facades\Route::has([$plugin->name . '.debug-settings', $plugin->name . '.debug-download']))
             <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup or reading an SSH host key, then download the log.</p>
             <p>The log records backup stages, timing, and host key failure reasons. It excludes passwords, host keys, SSH transcripts, and device configurations.</p>
-            <form method="POST" action="{{ route($plugin->name . '.debug-settings') }}">
+            <form class="backup-actions" method="POST" action="{{ route($plugin->name . '.debug-settings') }}">
                 @csrf
                 <button type="submit" name="enabled" value="{{ $debugEnabled ? '0' : '1' }}" class="btn btn-default">
                     {{ $debugEnabled ? 'Disable' : 'Enable' }} Debug Logging

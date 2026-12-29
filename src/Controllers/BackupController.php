@@ -423,6 +423,7 @@ final class BackupController extends Controller {
             'previous' => $previous,
             'latest' => $latest,
             'diff' => $diff,
+            'comparison' => $diff ? BackupComparison::sideBySide($diff) : null,
             'error' => $error,
         ], $error === null ? 200 : 422, ['Cache-Control' => 'private, no-store']);
     }

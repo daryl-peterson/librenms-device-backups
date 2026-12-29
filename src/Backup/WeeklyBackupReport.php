@@ -49,6 +49,7 @@ final class WeeklyBackupReport {
                 $diff = BackupComparison::compare($store, $before, $after, $password);
                 return [
                     'status' => $diff === '' ? 'unchanged' : 'changed',
+                    'diff' => $diff,
                     'comparison' => BackupComparison::sideBySide($diff),
                 ];
             }

@@ -124,7 +124,13 @@ Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backup
 
 ## Weekly configuration reports
 
-**Device Backups → Weekly Report** lists devices with configuration changes, captures without an earlier version, and profiles that lack a text comparison. Pick a week-ending date to compare the latest successful capture in that seven-day window with the previous configuration. If there was no capture before the window, the report uses the first capture during it. Open a device to see backup dates, IDs, and side-by-side line changes. The scheduled backup email includes a seven-day summary and a link to the report for that run. Configuration lines are available only on the authenticated report page. Comparisons omit `ntp clock-period` commands and lines starting with `# Built on` or `# Generated `, so diff line numbers refer to the filtered text. Keep enough backup versions to retain the archives needed for older comparisons.
+1. Open **Device Backups → Weekly Report**, choose **Week ending**, and click **Show Week**.
+2. Check the summary counts. The table lists devices with changes or results that need review. Unchanged devices appear only in the totals.
+3. Click a device name to see capture dates and IDs. When a text comparison is available, use the [comparison controls](#reading-a-comparison) to review changes. Select **Print Comparison** to print the device report.
+
+The report compares the last successful capture in the seven-day window with the last one before it. If there is no earlier capture, it uses the first capture in that week. A single capture with no prior history shows **No earlier backup**. To compare against a known-good baseline instead, use [Backup History](#compare-backups).
+
+Scheduled report emails include a seven-day summary and a link to the authenticated report. Configuration lines stay on the report page. Keep enough archives to review older weeks.
 
 ## Backup history
 
@@ -144,7 +150,21 @@ Open **Device Backups → By Device → Backup History**. In the **Archive** col
 
 ### Compare backups
 
-In **Backup History**, select **From** and **To** to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Click **Compare selected** to see the changes from the first selection to the second. Recognized secrets are redacted in the comparison. Review output before sharing. Binary programming files cannot be compared.
+In **Backup History**, select **From** and **To** to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Click **Compare selected** to see the changes from the first selection to the second. Binary programming files cannot be compared.
+
+### Reading a comparison
+
+Backup History and Weekly Report use the same side-by-side view. **From** appears on the left and **To** on the right. The counters show how many lines were added and removed. For example, replacing one command counts as one removal and one addition.
+
+| From #272 · red − | To #351 · green + |
+| --- | --- |
+| `42  − logging buffered errors` | `42  + logging buffered warnings` |
+
+- **Changes only** hides unchanged lines. Clear it to see nearby commands again.
+- **Stack lines** puts the two versions one above the other for long commands. Narrow screens use this layout automatically.
+- **Full unified diff** expands the complete text comparison. If the preview is truncated, the displayed counts cover only the first 3,001 diff lines.
+
+Line numbers refer to the filtered configurations. Comparisons omit `ntp clock-period` commands and lines beginning with `# Built on` or `# Generated `. Recognized secrets appear as `[redacted]`. Review the output before sharing or printing it.
 
 ## Configuration change alerts
 

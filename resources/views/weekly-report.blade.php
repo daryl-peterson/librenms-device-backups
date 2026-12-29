@@ -2,9 +2,6 @@
 
 @push('styles')
     <style>
-        .weekly-config-line { white-space: pre-wrap; overflow-wrap: anywhere; }
-        .weekly-config-changes { table-layout: fixed; }
-        .weekly-config-changes td:nth-child(odd) { width: 4.5em; text-align: right; }
         @media print { .weekly-report-controls { display: none !important; } }
     </style>
 @endpush
@@ -79,30 +76,11 @@
                 <p>No configuration lines changed.</p>
             @else
                 <h4>Configuration Differences</h4>
-                @if ($comparison['truncated'])
-                    <p class="alert alert-warning">This report shows the first 3,001 diff lines.</p>
-                @endif
-                <p><code>−</code> Removed · <code>+</code> Added. Recognized passwords and secrets appear as <code>[redacted]</code>.</p>
-                <div class="table-responsive">
-                    <table class="table table-bordered weekly-config-changes">
-                        <thead><tr><th colspan="2" scope="colgroup">Previous</th><th colspan="2" scope="colgroup">Latest</th></tr></thead>
-                        @foreach ($comparison['hunks'] as $hunk)
-                            <tbody>
-                                @unless ($loop->first)
-                                    <tr><td colspan="4" class="text-muted">…</td></tr>
-                                @endunless
-                                @foreach ($hunk as $line)
-                                    <tr>
-                                        <td>{{ $line['old']['number'] ?? '' }}</td>
-                                        <td @class(['weekly-config-line', 'danger' => $line['changed'] && $line['old']])>@if ($line['changed'] && $line['old'])<span aria-label="Removed">− </span>@endif<code>{{ $line['old']['text'] ?? '' }}</code></td>
-                                        <td>{{ $line['new']['number'] ?? '' }}</td>
-                                        <td @class(['weekly-config-line', 'success' => $line['changed'] && $line['new']])>@if ($line['changed'] && $line['new'])<span aria-label="Added">+ </span>@endif<code>{{ $line['new']['text'] ?? '' }}</code></td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        @endforeach
-                    </table>
-                </div>
+                @include('device-backups::partials.configuration-diff', [
+                    'previous' => $selected['previous'],
+                    'latest' => $selected['latest'],
+                    'diff' => $selected['diff'],
+                ])
             @endif
         @endif
     @endcomponent

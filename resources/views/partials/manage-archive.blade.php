@@ -9,7 +9,7 @@
         <input class="form-control" id="tags-{{ $result->id }}" name="tags" maxlength="255"
             value="{{ $result->archive_tags }}" placeholder="baseline, pre-upgrade">
     </form>
-    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+    <div class="backup-actions">
         <button form="save-tags-{{ $result->id }}" class="btn btn-primary btn-sm" name="action" value="tags">Save tags</button>
         <form method="post" action="{{ $manageUrl }}">
             @csrf
@@ -24,7 +24,7 @@
         <label for="notes-{{ $result->id }}">Notes</label>
         <textarea class="form-control" rows="3" id="notes-{{ $result->id }}" name="notes" maxlength="2000">{{ $result->archive_notes }}</textarea>
     </form>
-    <div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px">
+    <div class="backup-actions">
         <button form="save-notes-{{ $result->id }}" class="btn btn-default btn-sm" name="action" value="notes">Save notes</button>
         <form method="post" action="{{ $manageUrl }}">
             @csrf

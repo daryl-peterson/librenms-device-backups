@@ -2,7 +2,7 @@
 
 @section('content')
     @component($plugin->name . '::layouts.panel', ['plugin' => $plugin])
-        <div style="font-size: 1.1em; font-weight: 600; margin-bottom: .5em; color:#333">Backup Schedule</div>
+        <div style="font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space); color:#333">Backup Schedule</div>
         @include($plugin->name . '::layouts.flash-messages')
 
         @if ($errors->any())
@@ -34,8 +34,8 @@
                 </label>
             </div>
 
-            <fieldset class="form-group" style="margin-top: 1em">
-                <legend style="font-size: 1.1em; font-weight: 600; margin-bottom: .5em; border: none;">Days to Run</legend>
+            <fieldset class="form-group">
+                <legend style="font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space); border: none;">Days to Run</legend>
                 @foreach ($weekdays as $day => $label)
                     <label class="checkbox-inline">
                         <input type="checkbox" name="days[]" value="{{ $day }}" @checked(in_array($day, (array) old('days', $schedule->days)))>

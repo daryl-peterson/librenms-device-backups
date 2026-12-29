@@ -122,11 +122,31 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertStringNotContainsString('fixture-context', $response->getContent());
         self::assertStringContainsString('password [redacted]', $response->getContent());
 
+        $weekly = $response->getContent();
+        self::assertStringContainsString('+ 2 added', $weekly);
+        self::assertStringContainsString('− 1 removed', $weekly);
+        self::assertStringContainsString('class="diff-line diff-added"', $weekly);
+        self::assertStringContainsString('class="diff-line diff-removed"', $weekly);
+        self::assertStringContainsString('Changes only', $weekly);
+        self::assertStringContainsString('Stack lines', $weekly);
+        self::assertStringContainsString('Full unified diff', $weekly);
+        self::assertStringContainsString('From #' . $before['id'], $weekly);
+        self::assertStringContainsString('To #' . $last['id'], $weekly);
+
         $manual = $controller->compare($other->getKey());
         self::assertSame('', $manual->original->getData()['diff']);
 
         $this->request('/?from=' . $before['id'] . '&to=' . $later['id']);
-        $selected = $controller->compare($device->getKey())->original->getData();
+        $response = $controller->compare($device->getKey());
+        $html = $response->getContent();
+        self::assertStringContainsString('+ 1 added', $html);
+        self::assertStringContainsString('− 3 removed', $html);
+        self::assertStringContainsString('class="diff-line diff-added"', $html);
+        self::assertStringContainsString('class="diff-line diff-removed"', $html);
+        self::assertStringContainsString('Changes only', $html);
+        self::assertStringContainsString('Stack lines', $html);
+        self::assertStringNotContainsString('fixture-context', $html);
+        $selected = $response->original->getData();
         self::assertStringContainsString('-ntp server 192.0.2.1', $selected['diff']);
         self::assertStringContainsString('+later configuration', $selected['diff']);
         self::assertStringNotContainsString('fixture-context', $selected['diff']);

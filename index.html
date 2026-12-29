@@ -206,6 +206,22 @@
             margin-top: .5rem;
         }
 
+        .comparison-example {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+            border: 1px solid var(--line);
+            border-radius: .5rem;
+            overflow: hidden;
+        }
+
+        .comparison-example strong, .comparison-example code {
+            display: block;
+            padding: .65rem .8rem;
+        }
+
+        .comparison-example .removed { background: #ffebe9; color: #871b25; }
+        .comparison-example .added { background: #dafbe1; color: #14532d; }
+
         .table-scroll {
             overflow-x: auto;
         }
@@ -286,8 +302,24 @@
             <div>
                 <h2 id="review">Track configuration changes</h2>
                 <ul class="features">
-                    <li><a href="./guide.html#compare-backups">Compare two backups</a> or check a configuration against a known-good baseline.</li>
-                    <li><a href="./guide.html#configuration-change-alerts">Enable email alerts</a> and review the <a href="./guide.html#weekly-configuration-reports">weekly report</a>.</li>
+                    <li><a href="./guide.html#compare-backups">Compare two backups</a> side by side or check a configuration against a known-good baseline.</li>
+                    <li>Open a device in the <a href="./guide.html#weekly-configuration-reports">weekly report</a> to review and print its changes.</li>
+                    <li>In either view, <a href="./guide.html#reading-a-comparison">hide unchanged lines, stack long commands or expand the full diff</a>.</li>
+                </ul>
+            </div>
+            <figure>
+                <div class="comparison-example">
+                    <div><strong>From #272</strong><code class="removed">42 − logging buffered errors</code></div>
+                    <div><strong>To #351</strong><code class="added">42 + logging buffered warnings</code></div>
+                </div>
+                <figcaption>Example of a command replacement on line 42. The comparison counts one removal in red and one addition in green.</figcaption>
+            </figure>
+        </section>
+        <section class="grid" aria-label="Monitoring and archive management">
+            <div>
+                <h2>Monitor backup activity</h2>
+                <ul class="features">
+                    <li><a href="./guide.html#configuration-change-alerts">Enable email alerts</a> for configuration changes.</li>
                     <li><a href="./guide.html#audit-log">Review the audit log</a> to see who changed or deleted a backup.</li>
                 </ul>
             </div>
