@@ -10,7 +10,6 @@
         'started' => 'Run started',
         'profile' => 'Profile',
         'status' => 'Status',
-        'details' => 'Details',
         'archive' => 'Archive',
     ]);
 @endphp
@@ -57,6 +56,11 @@
                 @php
                     $available = $result->status === 'success' && $result->sha256 && $result->archive_bytes > 0;
                     $editor = $canManage && $available && isset($result->archive_protected);
+                    $tags = array_filter(explode(',', $result->archive_tags ?? ''), 'strlen');
+                    $hasDetails = $result->status === 'failed' || filled($result->error)
+                        || $tags !== [] || filled($result->archive_notes ?? null)
+                        || ($result->baseline_device_id ?? false) || ($result->archive_protected ?? false);
+                    $detailsId = $hasDetails ? 'backup-details-' . $result->id : null;
                 @endphp
                 <tr>
                     @if ($bulk)
@@ -79,22 +83,10 @@
                     @endif
                     <td>{{ \DRP\DeviceBackups\Helper::localTime($result->run_started_at) }}</td>
                     <td>{{ $result->profile ?? '—' }}</td>
-                    <td>@include('device-backups::partials.backup-status-badge', ['state' => $result->status])</td>
-                    <td>
-                        {{ $result->error ?? (isset($result->archive_tags) ? '' : '—') }}
-                        @foreach (array_filter(explode(',', $result->archive_tags ?? ''), 'strlen') as $tag)
-                            <span class="label label-info">{{ $tag }}</span>
-                        @endforeach
-                        @if ($result->baseline_device_id ?? false)
-                            <span class="label label-primary">Known-good baseline</span>
-                        @endif
-                        @if (isset($result->archive_notes))
-                            <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ $result->archive_notes }}</div>
-                        @endif
-                        @if ($result->archive_protected ?? false)
-                            <span class="label label-success"><i class="fa fa-lock"></i> Protected</span>
-                        @endif
-                    </td>
+                    <td>@include('device-backups::partials.backup-status-badge', [
+                        'state' => $result->status,
+                        'detailsId' => $detailsId,
+                    ])</td>
                     <td>
                         @if ($available)
                             @php
@@ -156,6 +148,28 @@
                         @endif
                     </td>
                 </tr>
+                @if ($hasDetails)
+                    <tr id="{{ $detailsId }}" hidden>
+                        <td colspan="{{ count($columns) }}">
+                            <strong>Backup details</strong>
+                            @if ($result->status === 'failed' || filled($result->error))
+                                <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ filled($result->error) ? $result->error : 'No error details were recorded.' }}</div>
+                            @endif
+                            @foreach ($tags as $tag)
+                                <span class="label label-info">{{ $tag }}</span>
+                            @endforeach
+                            @if ($result->baseline_device_id ?? false)
+                                <span class="label label-primary">Known-good baseline</span>
+                            @endif
+                            @if (filled($result->archive_notes ?? null))
+                                <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ $result->archive_notes }}</div>
+                            @endif
+                            @if ($result->archive_protected ?? false)
+                                <span class="label label-success"><i class="fa fa-lock" aria-hidden="true"></i> Protected</span>
+                            @endif
+                        </td>
+                    </tr>
+                @endif
                 @if ($editor)
                     <tr id="archive-editor-{{ $result->id }}" hidden>
                         <td colspan="{{ count($columns) }}">
@@ -173,18 +187,24 @@
 </div>
 {{ $results->links('pagination::simple-bootstrap-3') }}
 
-@if ($canManage)
+@once
     <script>
         document.addEventListener('click', event => {
-            const button = event.target.closest('[data-archive-toggle]');
+            const button = event.target.closest('[data-archive-toggle], [data-backup-details-toggle]');
             if (!button) return;
-            button.dataset.openLabel ??= button.title;
             const row = document.getElementById(button.getAttribute('aria-controls'));
+            if (!row) return;
             row.hidden = !row.hidden;
             button.setAttribute('aria-expanded', String(!row.hidden));
-            button.title = row.hidden ? button.dataset.openLabel : 'Close archive settings';
-            button.setAttribute('aria-label', button.title);
+            if (button.hasAttribute('data-backup-details-toggle')) {
+                button.title = row.hidden ? 'Show backup details' : 'Hide backup details';
+                button.setAttribute('aria-label', button.textContent.trim() + ': ' + button.title);
+            } else {
+                button.dataset.openLabel ??= button.title;
+                button.title = row.hidden ? button.dataset.openLabel : 'Close archive settings';
+                button.setAttribute('aria-label', button.title);
+            }
             button.classList.toggle('active', !row.hidden);
         });
     </script>
-@endif
+@endonce

@@ -11,7 +11,17 @@
         'not_configured' => ['warning', 'Not configured'],
         default => ['default', 'No backups'],
     };
+    $tag = isset($detailsId) ? 'button' : 'span';
 @endphp
-<span class="label label-{{ $badge }} backup-status-badge tw:text-sm"
+<{{ $tag }} class="label label-{{ $badge }} backup-status-badge tw:text-sm"
+    @if (isset($detailsId))
+        type="button" data-backup-details-toggle aria-expanded="false" aria-controls="{{ $detailsId }}"
+        title="Show backup details" aria-label="{{ $label }}: Show backup details"
+    @endif
     @if (in_array($state, ['queued', 'running'], true)) data-backup-pending @endif
-    style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 96px; height: 32px;">{{ $label }}</span>
+    style="display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; border: 0; width: 96px; height: 32px;">
+    {{ $label }}
+    @if (isset($detailsId))
+        <i class="fa fa-angle-down" aria-hidden="true"></i>
+    @endif
+</{{ $tag }}>

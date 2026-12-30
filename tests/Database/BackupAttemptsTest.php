@@ -269,7 +269,6 @@ final class BackupAttemptsTest extends PluginTestCase {
             'run started' => ['started', [2, 1]],
             'profile' => ['profile', [2, 1]],
             'status' => ['status', [2, 1]],
-            'details' => ['details', [2, 1]],
         ];
     }
 
@@ -311,7 +310,10 @@ final class BackupAttemptsTest extends PluginTestCase {
         $store = new BackupStore();
         $run = $store->start();
         DB::table('device_backup_runs')->where('id', $run)->update(['started_at' => '2026-11-24 00:00:01']);
-        $store->record(['run_id' => $run, 'device_id' => 1, 'hostname' => 'edge-01', 'profile' => 'ios', 'status' => 'failed']);
+        $id = $store->record([
+            'run_id' => $run, 'device_id' => 1, 'hostname' => 'edge-01', 'profile' => 'ios', 'status' => 'failed',
+            'error' => 'Timed out waiting for <device>.',
+        ]);
         $query = [
             'run' => $run, 'status' => 'failed', 'profile' => 'ios', 'search' => 'IOS',
             'sort' => 'device', 'direction' => 'asc', 'runs_page' => 2,
@@ -326,11 +328,20 @@ final class BackupAttemptsTest extends PluginTestCase {
         parse_str($clearUrl['query'], $clearQuery);
         self::assertSame(['sort' => 'device', 'direction' => 'asc', 'runs_page' => '2'], $clearQuery);
         self::assertSame(
-            ['Device', 'Run started', 'Profile', 'Status', 'Details', 'Archive'],
+            ['Device', 'Run started', 'Profile', 'Status', 'Archive'],
             array_map(static fn ($heading) => trim($heading->textContent), iterator_to_array($attempts->querySelectorAll('th'))),
         );
-        self::assertCount(5, $attempts->querySelectorAll('th a'));
-        self::assertCount(6, $attempts->querySelectorAll('tbody td'));
+        self::assertCount(4, $attempts->querySelectorAll('th a'));
+        $attempt = $attempts->querySelector('tbody tr');
+        self::assertCount(5, $attempt->querySelectorAll('td'));
+        $toggle = $attempt->querySelector('button[data-backup-details-toggle]');
+        self::assertSame('Failed', trim($toggle->textContent));
+        self::assertSame('false', $toggle->getAttribute('aria-expanded'));
+        self::assertSame("backup-details-$id", $toggle->getAttribute('aria-controls'));
+        $details = $attempts->querySelector("tbody tr + tr#backup-details-{$id}[hidden]");
+        self::assertSame('5', $details->querySelector('td')->getAttribute('colspan'));
+        self::assertStringContainsString('Timed out waiting for <device>.', $details->textContent);
+        self::assertNull($details->querySelector('device'));
         self::assertStringContainsString('2026-11-23 18:00:01', $attempts->querySelector('tbody')->textContent);
 
         $heading = $attempts->querySelector('th[aria-sort=ascending] a');
@@ -341,7 +352,8 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertSame('backup-attempts', $sortUrl['fragment']);
 
         $empty = $this->backupStatus(['search' => 'missing'])->render();
-        self::assertStringContainsString('<td colspan="6">No backup attempts found.</td>', $empty);
+        self::assertStringContainsString('<td colspan="5">No backup attempts found.</td>', $empty);
+        self::assertSame('started', $this->backupStatus(['sort' => 'details'])->getData()['sort']);
 
         $history = app('view')->make('device-backups::partials.backup-results', [
             'showDevice' => false,
@@ -369,7 +381,7 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertSame([$first, $second], $view->getData()['results']->getCollection()->pluck('run_id')->all());
         $document = HTMLDocument::createFromString($view->with('errors', new ViewErrorBag())->render(), LIBXML_NOERROR);
         $table = $document->querySelector('#backup-attempts table');
-        self::assertCount(6, $table->querySelectorAll('th a'));
+        self::assertCount(5, $table->querySelectorAll('th a'));
         self::assertStringContainsString('2026-11-23 18:00:01', $table->querySelector('tbody tr')->textContent);
         $runHeading = $table->querySelector('th[aria-sort=ascending] a');
         self::assertSame('Run', trim($runHeading->textContent));

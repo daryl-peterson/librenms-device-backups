@@ -24,7 +24,7 @@
         let timer, request;
 
         function editing(body) {
-            if (body.querySelector('[aria-expanded="true"][data-archive-toggle], details[open], input:checked')) return true;
+            if (body.querySelector('[aria-expanded="true"][data-archive-toggle], [aria-expanded="true"][data-backup-details-toggle], details[open], input:checked')) return true;
             if (body.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return true;
             return Array.from(body.querySelectorAll('input:not([type=hidden]), textarea, select')).some(field => {
                 if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;

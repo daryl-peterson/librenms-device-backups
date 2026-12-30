@@ -28,7 +28,6 @@ final class BackupStore {
         'started' => 'runs.started_at',
         'profile' => 'results.profile',
         'status' => 'results.status',
-        'details' => 'results.error',
         'archive' => 'has_archive',
     ];
 
