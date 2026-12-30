@@ -41,9 +41,12 @@ final class BackupAttemptsTest extends PluginTestCase {
     }
 
     public function testMalformedSearchAndSortUseDefaults(): void {
-        $data = $this->backupStatus(['search' => ['edge'], 'sort' => ['device'], 'direction' => 'invalid'])->getData();
+        $data = $this->backupStatus([
+            'search' => ['edge'], 'profile' => ['ios'], 'sort' => ['device'], 'direction' => 'invalid',
+        ])->getData();
 
         self::assertSame('', $data['search']);
+        self::assertNull($data['profile']);
         self::assertSame('started', $data['sort']);
         self::assertSame('desc', $data['direction']);
         self::assertSame('started', $this->backupStatus(['sort' => 'archive'])->getData()['sort']);
@@ -225,8 +228,16 @@ final class BackupAttemptsTest extends PluginTestCase {
         self::assertSame([$id], $view->getData()['results']->getCollection()->pluck('id')->all());
         $document = HTMLDocument::createFromString($view->render(), LIBXML_NOERROR);
         $row = $document->querySelector('#backup-attempts tbody tr');
-        self::assertSame('No change', trim($row->querySelector('.label')->textContent));
+        self::assertSame('No change', trim($row->querySelector('.backup-status-badge')->textContent));
         self::assertNull($row->querySelector('a[aria-label="Download Backup"]'));
+
+        $all = HTMLDocument::createFromString($this->backupStatus([])->render(), LIBXML_NOERROR);
+        self::assertSame(
+            ['No change', 'Success'],
+            array_map(static fn ($badge) => trim($badge->textContent), iterator_to_array(
+                $all->querySelectorAll('#backup-attempts tbody .backup-status-badge'),
+            )),
+        );
     }
 
     #[DataProvider('sortColumns')]
@@ -274,9 +285,16 @@ final class BackupAttemptsTest extends PluginTestCase {
         }
         $store->record(['run_id' => $otherRun, 'device_id' => 28, 'hostname' => 'edge-00', 'profile' => 'ios', 'status' => 'failed']);
         $store->record(['run_id' => $run, 'device_id' => 29, 'hostname' => 'edge-99', 'profile' => 'ios', 'status' => 'success']);
+        $store->record(['run_id' => $run, 'device_id' => 30, 'hostname' => 'edge-00', 'profile' => 'nxos', 'status' => 'failed']);
+        $store->record(['run_id' => $run, 'device_id' => 31, 'hostname' => 'branch-01', 'profile' => 'ios', 'status' => 'failed']);
 
-        $query = ['run' => $run, 'status' => 'failed', 'search' => 'IOS', 'sort' => 'device', 'direction' => 'asc'];
-        $page = $this->backupStatus($query)->getData()['results'];
+        $query = [
+            'run' => $run, 'status' => 'failed', 'profile' => 'ios', 'search' => 'edge-',
+            'sort' => 'device', 'direction' => 'asc',
+        ];
+        $data = $this->backupStatus($query)->getData();
+        self::assertSame(['ios', 'nxos'], $data['profiles']);
+        $page = $data['results'];
         self::assertSame(range(1, 25), $page->getCollection()->pluck('device_id')->all());
         $nextUrl = parse_url($page->nextPageUrl());
         parse_str($nextUrl['query'], $nextQuery);
@@ -294,12 +312,19 @@ final class BackupAttemptsTest extends PluginTestCase {
         $run = $store->start();
         DB::table('device_backup_runs')->where('id', $run)->update(['started_at' => '2026-11-24 00:00:01']);
         $store->record(['run_id' => $run, 'device_id' => 1, 'hostname' => 'edge-01', 'profile' => 'ios', 'status' => 'failed']);
-        $query = ['run' => $run, 'status' => 'failed', 'search' => 'IOS', 'sort' => 'device', 'direction' => 'asc', 'runs_page' => 2];
+        $query = [
+            'run' => $run, 'status' => 'failed', 'profile' => 'ios', 'search' => 'IOS',
+            'sort' => 'device', 'direction' => 'asc', 'runs_page' => 2,
+        ];
 
         $view = $this->backupStatus($query);
         $document = HTMLDocument::createFromString($view->render(), LIBXML_NOERROR);
         $attempts = $document->querySelector('#backup-attempts');
         self::assertSame('IOS', $attempts->querySelector('input[type=search]')->getAttribute('value'));
+        self::assertSame('ios', $attempts->querySelector('select[name=profile] option[selected]')->getAttribute('value'));
+        $clearUrl = parse_url($attempts->querySelector('.btn-link')->getAttribute('href'));
+        parse_str($clearUrl['query'], $clearQuery);
+        self::assertSame(['sort' => 'device', 'direction' => 'asc', 'runs_page' => '2'], $clearQuery);
         self::assertSame(
             ['Device', 'Run started', 'Profile', 'Status', 'Details', 'Archive'],
             array_map(static fn ($heading) => trim($heading->textContent), iterator_to_array($attempts->querySelectorAll('th'))),

@@ -4,7 +4,7 @@ Device Backups is a LibreNMS plugin for backing up network device configurations
 
 [Project site](https://daryl-peterson.github.io/librenms-device-backups/) · [Setup and usage guide](https://daryl-peterson.github.io/librenms-device-backups/guide.html)
 
-**New in v0.2.26** · [Check all archives](#storage) from Storage and follow pending work with the [auto-refresh countdown](#auto-refresh). Upgrading from v0.2.25 requires no new database migrations.
+**New in v0.2.27** · [Send encrypted ZIPs off-site over SFTP](#off-site-sftp-backups), filter attempts by profile, and ignore Nokia 7750 completion timestamps. Run the backup database migrations after upgrading.
 
 ## License & Support
 
@@ -48,7 +48,7 @@ Linked checkouts and Git working trees support checks only. Update them from the
 
 ## Configure the backup database and archive password
 
-**Upgrading from v0.2.25 to v0.2.26?** No new migrations are required. For upgrades with pending migrations, open **Device Backups → Settings** and run **Run Migrations** before resuming backups. Check that the LibreNMS scheduler is running for queued backups and integrity checks.
+**Upgrading to v0.2.27?** Open **Device Backups → Settings** and click **Run Migrations** before resuming backups. The migration adds the off-site queue fields to the backup database. The LibreNMS scheduler processes queued backups, integrity checks, and SFTP transfers.
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
@@ -58,6 +58,18 @@ Linked checkouts and Git working trees support checks only. Update them from the
 Click **Send Test Email** to check delivery to the address currently in the field before saving it.
 
 After changing the database connection, click **Test and Save Settings**, then **Run Migrations**. If an update adds a migration, run it from Settings before resuming backups.
+
+## Off-site SFTP backups
+
+1. Open **Device Backups → Settings → Off-site SFTP Backups**. Enter the host, port, username, password, and an existing absolute remote directory path.
+2. Enter the server's trusted **SHA256 host key fingerprint** from your SFTP administrator. Click **Test Connection** to verify the identity, login, and directory permissions.
+3. Select **Enable off-site uploads** and click **Save SFTP Settings**. The SFTP password is stored encrypted. Leave the password field blank on later edits to reuse it for the same host, port, username, and fingerprint.
+
+The queue sends newly saved ZIPs, including manual uploads, to the configured destination. Each ZIP is the same AES-256 encrypted archive stored locally and still requires the ZIP password used when it was created. The SFTP password is only for connecting to the server. Existing archives are outside the queue, and **No change** attempts produce no new ZIP to send.
+
+Failed transfers retry automatically from the saved ZIP, starting after one minute and backing off up to 64 minutes. **Settings** shows queued transfers, retries, and the last successful upload. Pending uploads keep their local archive through automatic retention. Turning off uploads pauses pending transfers and stops new archives from entering the queue. When re-enabled, pending transfers use the currently saved destination.
+
+Deleting a local archive cancels its pending upload. Remote copies are retained independently of the plugin's local retention settings.
 
 ## Enroll a device and check SSH
 
@@ -80,7 +92,7 @@ Each filled list creates its own tarball inside the device's encrypted ZIP. With
 
 - **Run one device.** Click **Run Backup** on the device overview, in its backup history, or on **By Device**. The LibreNMS scheduler checks queued requests each minute, including when recurring backups are paused.
 - **Run on a schedule.** Open **Device Backups → Schedule**, select the days, time, and time zone, enable scheduled backups, and click **Save Schedule**. The page shows the next run. The schedule applies to all enrolled, enabled devices.
-- **Check results.** **Status** shows backup runs, success and failure counts, and report email status. Filter backup attempts by run or result. **By Device** shows each device's latest attempt and links to its history.
+- **Check results.** **Status** shows backup runs, success and failure counts, and report email status. Filter backup attempts by run, status, or profile, or search their details. **By Device** shows each device's latest attempt and links to its history.
 - **Keep distinct backups.** Set **Backups to Keep per Device** to 30 to retain up to 30 unprotected archives per device, or 0 for no limit. An identical capture shows **No change** in **Status** and keeps the latest downloadable archive. If a device returns to an older configuration, the new copy replaces the older matching archive unless that copy is protected. Protected archives and the known-good baseline are outside the limit. Attempt history is retained. After upgrading, run migrations in **Settings** to enable change detection for new captures. Archives created before fingerprinting was introduced age out under the same retention rules.
 
 An existing `DEVICE_BACKUPS_SCHEDULED=true` setting supplies the Friday 6 p.m. America/Chicago schedule until you save a schedule in the web interface.
@@ -99,9 +111,17 @@ Open **Device Backups → Status**. The first three cards summarize attempts in 
 - **Report Email** uses an envelope and **Change Alert** uses a bell. Hover over either for the delivery status. Green means sent, yellow means unconfigured and gray means pending. Red means no message was sent or delivery failed. Check the tooltip to tell which. A manual run can skip the scheduled report, and a run with no changes can skip an alert.
 - **Archive** in Backup Attempts has the same [integrity and download controls](#backup-history) as Backup History. Click the integrity icon to request a check without leaving Status. Hover over a completed check to see its result and local timestamp.
 
-![Backup runs and attempts in the earlier Status layout](screenshots/backup-status.png)
+![Backup status summary and recent runs with delivery indicators](screenshots/backup-status.png)
 
-*Earlier Status layout. Version 0.2.24 adds summary cards, run durations, clickable counts and delivery icons.*
+*Select a run or a result count to see matching backup attempts.*
+
+![Backup attempts with search and status controls](screenshots/backup-attempts.png)
+
+*The Profile dropdown in v0.2.27 narrows this list to one recorded backup profile.*
+
+![Backup schedule with days, time, time zone and next run](screenshots/backup-schedule.png)
+
+*Choose when backups run for enrolled, enabled devices.*
 
 ### Auto-refresh
 
@@ -121,6 +141,7 @@ Changing this interval only affects the display. The LibreNMS scheduler still pr
 ./lnms device-backups:run DEVICE_ID --check
 ./lnms device-backups:run DEVICE_ID
 ./lnms device-backups:process-requests --check
+./lnms device-backups:upload-offsite
 ./lnms device-backups:verify --device=DEVICE_ID
 ./lnms schedule:list
 ```
@@ -197,7 +218,11 @@ Backup History and Weekly Report use the same side-by-side view. **From** appear
 - **Stack lines** puts the two versions one above the other for long commands. Narrow screens use this layout automatically.
 - **Full unified diff** expands the complete text comparison. If the preview is truncated, the displayed counts cover only the first 3,001 diff lines.
 
-Line numbers refer to the filtered configurations. Comparisons omit `ntp clock-period` commands and lines beginning with `# Built on` or `# Generated `. Recognized secrets appear as `[redacted]`. Review the output before sharing or printing it.
+Line numbers refer to the filtered configurations. Comparisons omit `ntp clock-period` commands and lines beginning with `# Built on` or `# Generated `. Nokia 7750 (TiMOS) comparisons and change detection also ignore `# Finished` timestamps. The original timestamp remains inside the ZIP. The first backup after this upgrade may save a fresh copy because earlier archives used a different fingerprint. Recognized secrets appear as `[redacted]`. Review the output before sharing or printing it.
+
+![Backup Comparison showing the side-by-side controls](screenshots/backup-comparison.png)
+
+*This screenshot predates the Nokia timestamp fix. The `# Finished` diff shown here is filtered out in v0.2.27.*
 
 ## Configuration change alerts
 

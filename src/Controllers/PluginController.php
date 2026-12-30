@@ -19,6 +19,10 @@ use Illuminate\View\View;
 use LibreNMS\Util\Mail;
 
 use DRP\DeviceBackups\Backup\BackupDebugLog;
+use DRP\DeviceBackups\Backup\BackupFailure;
+use DRP\DeviceBackups\Backup\BackupStore;
+use DRP\DeviceBackups\Backup\OffsiteSftp;
+use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Log;
 use DRP\DeviceBackups\TraitHidePrivates;
 use DRP\DeviceBackups\PluginData;
@@ -75,6 +79,14 @@ class PluginController extends Controller {
         $release = $updater->cached();
         $database = PluginSettings::databaseSettings($this->plugin->settings);
         unset($database['password']);
+        $databaseReady = PluginDb::isReady($this->plugin->settings);
+        $sftp = $this->plugin->settings[OffsiteSftp::SETTINGS_KEY] ?? [];
+        unset($sftp['encrypted_password']);
+        try {
+            $sftpQueue = $databaseReady && $sftp !== [] ? (new BackupStore())->sftpQueueSummary() : null;
+        } catch (QueryException) {
+            $sftpQueue = null;
+        }
 
         return view("{$this->plugin->name}::settings", [
             'plugin' => $this->plugin,
@@ -84,7 +96,9 @@ class PluginController extends Controller {
             'managedInstall' => $updater->managed(),
             'updateJob' => $this->plugin->settings['plugin_update'] ?? null,
             'databaseSaved' => PluginSettings::hasSavedDatabase($this->plugin->settings),
-            'databaseReady' => PluginDb::isReady($this->plugin->settings),
+            'databaseReady' => $databaseReady,
+            'sftp' => $sftp,
+            'sftpQueue' => $sftpQueue,
             'archivePasswordSaved' => PluginSettings::hasSavedArchivePassword($this->plugin->settings),
             'debugEnabled' => $this->plugin->settings[BackupDebugLog::SETTINGS_KEY] ?? false,
         ]);
@@ -189,15 +203,72 @@ class PluginController extends Controller {
      * @return RedirectResponse
      * @since 0.0.1
      */
-    public function saveSettings(Request $request): RedirectResponse {
+    public function saveSettings(Request $request): JsonResponse|RedirectResponse {
         if ($request->input('settings_action') === 'archive-password') {
             return $this->saveArchivePassword($request);
+        }
+        if (in_array($request->input('settings_action'), ['sftp-test', 'sftp-save'], true)) {
+            return $this->handleSftp($request);
         }
         if ($request->input('database_action') === 'migrate') {
             return $this->migrateDatabase($request);
         }
 
         return $this->handleSettings($request, true);
+    }
+
+    private function handleSftp(Request $request): JsonResponse|RedirectResponse {
+        $this->validateAdmin();
+        $test = $request->input('settings_action') === 'sftp-test';
+        $validator = Validator::make($request->all(), [
+            'sftp_enabled' => ['sometimes', 'boolean'],
+            'sftp_host' => ['required', 'string', 'max:253'],
+            'sftp_port' => ['required', 'integer', 'between:1,65535'],
+            'sftp_username' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1f\x7f]/'],
+            'sftp_fingerprint' => ['required', 'string', 'max:50'],
+            'sftp_directory' => ['required', 'string', 'max:1024', 'starts_with:/', 'not_regex:/[\x00-\x1f\x7f]/'],
+            'sftp_password' => ['nullable', 'string', 'max:4096', 'not_regex:/\x00/'],
+        ]);
+        if ($validator->fails()) {
+            return $this->settingsResponse($request, !$test, 'error', $validator->errors()->first());
+        }
+
+        $fields = $validator->validated();
+        $password = $fields['sftp_password'] ?? null;
+        try {
+            $destination = [
+                'enabled' => $request->boolean('sftp_enabled'),
+                'host' => SshConnection::host($fields['sftp_host']),
+                'port' => (int) $fields['sftp_port'],
+                'username' => $fields['sftp_username'],
+                'fingerprint' => $fields['sftp_fingerprint'],
+                'directory' => $fields['sftp_directory'],
+            ];
+            if (!SshConnection::validFingerprint($destination['fingerprint'])) {
+                throw new BackupFailure('Enter the SFTP server host key fingerprint in SHA256 format.');
+            }
+
+            if ($test) {
+                $saved = (new PluginSettings())->all()[OffsiteSftp::SETTINGS_KEY] ?? [];
+                if ($password === null || $password === '') {
+                    $password = PluginSettings::offsitePassword($saved, $destination);
+                }
+                if ($password === null) {
+                    throw new BackupFailure('Enter the SFTP password for this destination.');
+                }
+                app(OffsiteSftp::class)->test($destination, $password);
+            } elseif (!(new PluginSettings())->saveOffsiteDestination($destination, $password)) {
+                throw new BackupFailure('Could not save the SFTP destination.');
+            }
+        } catch (BackupFailure $error) {
+            return $this->settingsResponse($request, !$test, 'error', $error->getMessage());
+        } catch (DecryptException | EncryptException | QueryException) {
+            return $this->settingsResponse($request, !$test, 'error', 'Could not access the SFTP settings. Re-enter the password and try again.');
+        }
+
+        return $this->settingsResponse($request, !$test, 'success', $test
+            ? 'SFTP connection and directory write test passed.'
+            : 'Off-site SFTP settings saved.');
     }
 
     private function saveArchivePassword(Request $request): RedirectResponse {
@@ -385,6 +456,9 @@ class PluginController extends Controller {
         $redirect = redirect()->route("$plugin.settings")->with($status, $message);
         if (!$save || $status === 'error') {
             $fields = ['database', 'host', 'port', 'username', 'weekly_integrity', 'change_alert_email', 'backup_report_email', 'backups_per_device'];
+            if (in_array($request->input('settings_action'), ['sftp-save', 'sftp-test'], true)) {
+                $fields = ['sftp_enabled', 'sftp_host', 'sftp_port', 'sftp_username', 'sftp_fingerprint', 'sftp_directory'];
+            }
             $redirect->withInput(array_filter($request->only($fields), 'is_scalar'));
         }
 

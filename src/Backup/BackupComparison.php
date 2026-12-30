@@ -190,8 +190,15 @@ final class BackupComparison {
         }
 
         $text = str_replace("\r\n", "\n", $text);
+        if ($result->profile === 'timos') {
+            $text = self::stripTimosFooter($text);
+        }
 
         return preg_replace('/^(?:(?i:\h*(?:no\h+)?ntp\h+clock-period)(?=\h|\n|\z)|# Built on|# Generated )[^\n]*(?:\n|\z)/m', '', $text);
+    }
+
+    public static function stripTimosFooter(string $text): string {
+        return preg_replace('/^\h*# Finished(?=\h|\r?\n|\z)[^\n]*(?:\n|\z)/m', '', $text);
     }
 
     /** @return resource */

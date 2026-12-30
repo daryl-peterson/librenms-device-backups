@@ -3,6 +3,7 @@
 namespace DRP\DeviceBackups\Tests\Database;
 
 use Closure;
+use DRP\DeviceBackups\Backup\OffsiteSftp;
 use DRP\DeviceBackups\Controllers\PluginController;
 use DRP\DeviceBackups\Hooks\Settings;
 use DRP\DeviceBackups\PluginDb;
@@ -24,6 +25,43 @@ final class PluginControllerTest extends PluginTestCase {
         'username' => 'backups_user', 'password' => 'test database password',
     ];
     private const JSON = ['HTTP_ACCEPT' => 'application/json'];
+
+    public function testSftpCanBeTestedThenSavedWithoutExposingThePassword(): void {
+        $this->saveDatabaseSettings();
+        $fields = [
+            'sftp_enabled' => '1', 'sftp_host' => 'offsite.example.test', 'sftp_port' => '2222',
+            'sftp_username' => 'backup', 'sftp_fingerprint' => $this->enrollment()['fingerprint'],
+            'sftp_directory' => '/backups', 'sftp_password' => 'test off-site secret',
+        ];
+        $transport = $this->createMock(OffsiteSftp::class);
+        $transport->expects(self::once())->method('test')->with(self::callback(
+            static fn (array $destination): bool => $destination['host'] === 'offsite.example.test'
+                && $destination['port'] === 2222 && $destination['directory'] === '/backups'
+        ), $fields['sftp_password']);
+        app()->instance(OffsiteSftp::class, $transport);
+        $controller = new PluginController();
+        $response = $controller->saveSettings($this->request('/', 'POST', $fields + ['settings_action' => 'sftp-test'], self::JSON));
+        self::assertSame(200, $response->getStatusCode());
+        self::assertArrayNotHasKey(OffsiteSftp::SETTINGS_KEY, (new PluginSettings())->all());
+
+        $controller->saveSettings($this->request('/', 'POST', $fields + ['settings_action' => 'sftp-save']));
+        $saved = (new PluginSettings())->all()[OffsiteSftp::SETTINGS_KEY];
+        self::assertTrue($saved['enabled']);
+        self::assertSame($fields['sftp_password'], PluginSettings::offsitePassword($saved, $saved));
+        self::assertStringNotContainsString($fields['sftp_password'], json_encode($saved, JSON_THROW_ON_ERROR));
+
+        $this->enableLayoutRendering();
+        $html = (new PluginController())->settings()->render();
+        self::assertStringContainsString('Off-site SFTP Backups', $html);
+        self::assertStringNotContainsString($fields['sftp_password'], $html);
+        self::assertStringNotContainsString($saved['encrypted_password'], $html);
+
+        $changed = array_replace($fields, ['sftp_host' => 'other.example.test', 'sftp_password' => '']);
+        $controller->saveSettings($this->request('/', 'POST', $changed + ['settings_action' => 'sftp-save']));
+        self::assertStringContainsString('Enter the SFTP password', $this->session->get('error'));
+        self::assertNull($this->session->getOldInput('sftp_password'));
+        self::assertSame($saved, (new PluginSettings())->all()[OffsiteSftp::SETTINGS_KEY]);
+    }
 
     public function testSettingsRedactTheDecryptedDatabasePassword(): void {
         $this->saveDatabaseSettings();

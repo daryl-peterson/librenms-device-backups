@@ -65,12 +65,21 @@ final class Archives {
     }
 
     /** Fingerprint the captured member names and contents before ZIP encryption. */
-    public static function captureFingerprint(array $sources): string {
+    public static function captureFingerprint(array $sources, ?string $profile = null): string {
         ksort($sources, SORT_STRING);
         $capture = hash_init('sha256');
         foreach ($sources as $member => $path) {
             if ($member === Target::CONFIG_EXPORTS['netonix']) {
                 hash_update($capture, pack('N', strlen($member)) . $member . NetonixArchive::fingerprint($path));
+                continue;
+            }
+            if ($profile === 'timos' && $member === Target::archiveMember('timos')) {
+                $text = file_get_contents($path);
+                if ($text === false) {
+                    throw new BackupFailure('Could not read the capture for change detection.');
+                }
+                $digest = hash('sha256', BackupComparison::stripTimosFooter($text), true);
+                hash_update($capture, pack('N', strlen($member)) . $member . $digest);
                 continue;
             }
             // A gzip wrapper can change without changing the captured tar archive.

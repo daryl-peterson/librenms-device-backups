@@ -125,6 +125,8 @@
             <button type="submit" class="btn btn-primary">Save ZIP Password</button>
         </form>
         <hr>
+        @include($plugin->name . '::partials.offsite-settings')
+        <hr>
         <h2 class="h4">Backup Debug Logging</h2>
         @if (\Illuminate\Support\Facades\Route::has([$plugin->name . '.debug-settings', $plugin->name . '.debug-download']))
             <p>Debug logging is <strong>{{ $debugEnabled ? 'on' : 'off' }}</strong>. Enable it before running a backup or reading an SSH host key, then download the log.</p>
@@ -143,8 +145,13 @@
 @endsection
 @push('scripts')
     <script>
-        document.getElementById('device-backups-settings')?.addEventListener('submit', async (event) => {
-            const messages = document.getElementById('device-backups-flash-messages');
+        document.querySelectorAll('#device-backups-settings, #device-backups-sftp-settings').forEach(form => {
+            form.addEventListener('submit', testSettings);
+        });
+
+        async function testSettings(event) {
+            const messages = event.currentTarget.querySelector('[data-test-messages]')
+                ?? document.getElementById('device-backups-flash-messages');
             const button = event.submitter;
             const progress = button?.dataset.testProgress;
             if (!progress || !messages) {
@@ -157,7 +164,7 @@
             }
 
             const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 12000);
+            const timeout = setTimeout(() => controller.abort(), Number(button.dataset.testTimeout ?? 12000));
             const result = document.createElement('div');
             result.setAttribute('role', 'status');
             button.disabled = true;
@@ -168,6 +175,9 @@
                 result.textContent = progress;
 
                 const form = new FormData(event.currentTarget);
+                if (button.name) {
+                    form.set(button.name, button.value);
+                }
                 const body = new FormData();
                 for (const field of button.dataset.testFields.split(' ')) {
                     body.set(field, form.get(field) ?? '');
@@ -194,7 +204,7 @@
                 button.disabled = false;
                 setTimeout(() => result.remove(), 5000);
             }
-        });
+        }
 
         $(document).ready(function() {
             $("#device-backups-flash-messages .alert-dismissible").delay(5000).fadeOut(500, function() {

@@ -25,10 +25,12 @@ use LibreNMS\Interfaces\Plugins\Hooks\SinglePageHook;
 use LibreNMS\Interfaces\Plugins\PluginManagerInterface;
 
 use DRP\DeviceBackups\Backup\BackupSchedule;
+use DRP\DeviceBackups\Backup\OffsiteSftp;
 use DRP\DeviceBackups\Console\ConfigureBackup;
 use DRP\DeviceBackups\Console\ExportBackup;
 use DRP\DeviceBackups\Console\ProcessManualBackups;
 use DRP\DeviceBackups\Console\RunBackups;
+use DRP\DeviceBackups\Console\UploadOffsiteBackups;
 use DRP\DeviceBackups\Console\VerifyBackups;
 use DRP\DeviceBackups\Console\UpdatePlugin;
 use DRP\DeviceBackups\Hooks\DeviceOverview;
@@ -59,7 +61,7 @@ class PluginProvider extends ServiceProvider {
     public function register(): void {
         require_once __DIR__ . '/constants.php';
         $this->mergeConfigFrom(dirname(__DIR__) . '/config/device-backups.php', 'device-backups');
-        \Illuminate\Foundation\Http\Middleware\TrimStrings::except(['ssh_password', 'enable_password', 'archive_password']);
+        \Illuminate\Foundation\Http\Middleware\TrimStrings::except(['ssh_password', 'enable_password', 'archive_password', 'sftp_password']);
 
         if ($this->app->runningInConsole()) {
             $this->app['events']->listen(CommandFinished::class, $this->clearStaleRouteCache(...));
@@ -130,7 +132,10 @@ class PluginProvider extends ServiceProvider {
             }
 
             if ($this->app->runningInConsole()) {
-                $this->commands([ConfigureBackup::class, ExportBackup::class, ProcessManualBackups::class, RunBackups::class, VerifyBackups::class, UpdatePlugin::class]);
+                $this->commands([
+                    ConfigureBackup::class, ExportBackup::class, ProcessManualBackups::class, RunBackups::class,
+                    UpdatePlugin::class, UploadOffsiteBackups::class, VerifyBackups::class,
+                ]);
 
                 if ($pluginManager->pluginEnabled($pluginName)) {
                     $this->app->booted(function () {
@@ -155,6 +160,10 @@ class PluginProvider extends ServiceProvider {
                         $this->app->make(Schedule::class)->command(ProcessManualBackups::class)->everyMinute();
                         $this->app->make(Schedule::class)->command('device-backups:verify', ['--scheduled'])
                             ->everyMinute()->withoutOverlapping()->runInBackground();
+                        if (!empty($settings[OffsiteSftp::SETTINGS_KEY]['enabled'])) {
+                            $this->app->make(Schedule::class)->command(UploadOffsiteBackups::class)
+                                ->everyMinute()->withoutOverlapping()->runInBackground();
+                        }
                     });
                 }
             }

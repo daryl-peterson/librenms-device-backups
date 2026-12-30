@@ -16,8 +16,8 @@ body = body.replace("<table>", '<div class="table-scroll"><table>').replace("</t
 illustrations = [
     ('by-device', 'run-and-monitor-backups', 'Device list with enrollment, latest attempt and action buttons', 'Use the eye icon to open backup history for an enrolled device.'),
     ('integrity-queue', 'audit-log', 'Queued integrity check with the request recorded in the audit log', 'The clock shows a pending check. The audit entry identifies who requested it.'),
-    ('weekly-report', 'weekly-configuration-reports', 'Weekly configuration report with no successful captures for the selected week', 'If the week has no successful captures, choose a different ending date.'),
-    ('ssh-status', 'enroll-a-device-and-check-ssh', 'Successful SSH connection with settings and test buttons', 'Check the last SSH result or test the connection again.'),
+    ('weekly-report', 'weekly-configuration-reports', 'Weekly configuration report with summary counts and devices with changed configurations', 'Select a device to review its comparison. Unchanged devices are included in the totals.'),
+    ('ssh-status', 'enroll-a-device-and-check-ssh', 'SSH status with connected and unenrolled devices and their available actions', 'Check the last SSH result, test a saved connection or configure a new device.'),
 ]
 for name, section, alt, caption in illustrations:
     start = body.index(f'id="{section}"')

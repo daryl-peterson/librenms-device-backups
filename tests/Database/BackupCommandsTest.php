@@ -3,14 +3,20 @@
 namespace DRP\DeviceBackups\Tests\Database;
 
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
+use DRP\DeviceBackups\Backup\Archives;
+use DRP\DeviceBackups\Backup\BackupFailure;
+use DRP\DeviceBackups\Backup\BackupStore;
+use DRP\DeviceBackups\Backup\OffsiteSftp;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Console\ConfigureBackup;
 use DRP\DeviceBackups\Console\ExportBackup;
 use DRP\DeviceBackups\Console\ProcessManualBackups;
 use DRP\DeviceBackups\Console\RunBackups;
+use DRP\DeviceBackups\Console\UploadOffsiteBackups;
 use DRP\DeviceBackups\Controllers\PluginController;
 use DRP\DeviceBackups\PluginDb;
+use DRP\DeviceBackups\PluginSettings;
 use DRP\DeviceBackups\Tests\Support\MailFixture;
 use DRP\DeviceBackups\Tests\Support\PluginTestCase;
 use Illuminate\Console\Command;
@@ -31,6 +37,68 @@ final class BackupCommandsTest extends PluginTestCase {
         foreach ($arguments as $command => $input) {
             $this->assertCommand($command, $input, Command::FAILURE, PluginDb::SETUP_REQUIRED);
         }
+    }
+
+    public function testOffsiteRetryUsesTheSameEncryptedZipAndKeepsItThroughRetention(): void {
+        $destination = [
+            'enabled' => true, 'host' => 'offsite.example.test', 'port' => 22, 'username' => 'backup',
+            'fingerprint' => $this->enrollment()['fingerprint'], 'directory' => '/backups',
+        ];
+        self::assertTrue((new PluginSettings())->saveOffsiteDestination($destination, 'sftp test password'));
+        self::assertTrue((new PluginSettings())->set('backups_per_device', 1));
+
+        $device = $this->device();
+        $store = new BackupStore();
+        $source = $this->path('configuration.txt');
+        $path = $this->path('encrypted.zip');
+        file_put_contents($source, 'original configuration');
+        $checksum = Archives::zip($path, $source, 'configuration.txt', 'archive test password');
+        $encrypted = file_get_contents($path);
+        $result = [
+            'device_id' => $device->getKey(), 'hostname' => $device->hostname, 'profile' => 'ios',
+            'run_id' => $store->start(), 'status' => 'success', 'sha256' => $checksum, 'archive_bytes' => strlen($encrypted),
+            'content_sha256' => hash_file('sha256', $source),
+        ];
+        $id = $store->recordCapture($result, $path, 1, offsite: true)['id'];
+        self::assertSame('unchanged', $store->recordCapture($result, $path, 1, offsite: true)['status']);
+        self::assertSame(1, (int) $store->sftpQueueSummary()->pending);
+        $store->recordCapture(array_replace($result, ['content_sha256' => hash('sha256', 'new configuration')]), $path, 1);
+        self::assertNotNull($store->findDownload($device->getKey(), $id));
+        unlink($path);
+
+        $transport = $this->createMock(OffsiteSftp::class);
+        $calls = 0;
+        $transport->expects(self::exactly(2))->method('upload')->willReturnCallback(
+            function (array $settings, string $password, object $archive, $stream) use ($id, $destination, $encrypted, &$calls): void {
+                self::assertSame($destination, $settings);
+                self::assertSame('sftp test password', $password);
+                self::assertSame($id, $archive->id);
+                $bytes = stream_get_contents($stream);
+                self::assertSame($encrypted, $bytes);
+                if (++$calls === 1) {
+                    throw new BackupFailure('Temporary transfer failure.');
+                }
+                $copy = $this->path('offsite.zip');
+                file_put_contents($copy, $bytes);
+                $zip = new \ZipArchive();
+                self::assertTrue($zip->open($copy));
+                self::assertSame(\ZipArchive::EM_AES_256, $zip->statName('configuration.txt')['encryption_method']);
+                $zip->setPassword('archive test password');
+                self::assertSame('original configuration', $zip->getFromName('configuration.txt'));
+                $zip->close();
+            }
+        );
+        app()->instance(OffsiteSftp::class, $transport);
+
+        $this->assertCommand(UploadOffsiteBackups::class, [], Command::FAILURE, 'will retry');
+        self::assertSame(1, (int) $store->sftpQueueSummary()->retrying);
+        $this->assertCommand(UploadOffsiteBackups::class, [], Command::SUCCESS, '');
+        DB::table('device_backup_results')->where('id', $id)->update(['sftp_due_at' => now('UTC')->subMinute()]);
+        $this->assertCommand(UploadOffsiteBackups::class, [], Command::SUCCESS, '');
+        self::assertSame(0, (int) $store->sftpQueueSummary()->pending);
+        self::assertNotNull($store->sftpQueueSummary()->last_uploaded);
+        self::assertNull($store->findDownload($device->getKey(), $id));
+        self::assertSame(1, DB::table('device_backup_runs')->count());
     }
 
     public function testConfigureValidatesInputAndPersistsThenRemovesEnrollment(): void {

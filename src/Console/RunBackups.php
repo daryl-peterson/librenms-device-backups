@@ -12,6 +12,7 @@ use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\Collector;
 use DRP\DeviceBackups\Backup\DeviceSshStatus;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
+use DRP\DeviceBackups\Backup\OffsiteSftp;
 use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
@@ -189,6 +190,7 @@ final class RunBackups extends Command {
         $run = $request ?? $store->start();
         $settings = PluginData::getSettings();
         $archiveLimit = (int) ($settings['backups_per_device'] ?? 0);
+        $offsite = (bool) ($settings[OffsiteSftp::SETTINGS_KEY]['enabled'] ?? false);
         $debugEnabled = (bool) ($settings[BackupDebugLog::SETTINGS_KEY] ?? false);
         $alertRecipient = filter_var($settings['change_alert_email'] ?? '', FILTER_VALIDATE_EMAIL);
         $changes = [];
@@ -206,7 +208,7 @@ final class RunBackups extends Command {
                 try {
                     if ($result['status'] === 'success') {
                         $debug?->step('store backup');
-                        $attempt = $store->recordCapture($result, $archive, $archiveLimit, $alertRecipient ? $password : null);
+                        $attempt = $store->recordCapture($result, $archive, $archiveLimit, $alertRecipient ? $password : null, $offsite);
                         if (isset($attempt['change'])) {
                             $changes[] = $attempt + ['device_id' => $result['device_id'], 'hostname' => $result['hostname']];
                         }
@@ -335,7 +337,7 @@ final class RunBackups extends Command {
 
             $debug?->step('create and verify encrypted archive');
             Archives::checkSpace($run, $reserve);
-            $fingerprint = Archives::captureFingerprint($staged);
+            $fingerprint = Archives::captureFingerprint($staged, $settings['profile']);
             $checksum = Archives::zipFiles($archive, $staged, $password);
             $bytes = filesize($archive);
             if ($bytes === false) {

@@ -28,6 +28,7 @@
         $attemptQuery = [
             'run' => $run,
             'status' => $status,
+            'profile' => $profile,
             'search' => $search !== '' ? $search : null,
             'sort' => $sort,
             'direction' => $direction,
@@ -188,10 +189,17 @@
                     <option value="unchanged" @selected($status === 'unchanged')>No change</option>
                     <option value="failed" @selected($status === 'failed')>Failed</option>
                 </select>
+                <label for="backup-profile-filter">Profile</label>
+                <select id="backup-profile-filter" name="profile" class="form-control">
+                    <option value="">All profiles</option>
+                    @foreach ($profiles as $option)
+                        <option value="{{ $option }}" @selected($profile === $option)>{{ $option }}</option>
+                    @endforeach
+                </select>
                 <button class="btn btn-default" type="submit">Filter</button>
-                @if ($run || $status || $search !== '')
+                @if ($run || $status || $profile || $search !== '')
                     <a class="btn btn-link"
-                        href="{{ route('device-backups.backups.status', array_replace($attemptQuery, ['run' => null, 'status' => null, 'search' => null])) }}#backup-attempts">Clear
+                        href="{{ route('device-backups.backups.status', array_replace($attemptQuery, ['run' => null, 'status' => null, 'profile' => null, 'search' => null])) }}#backup-attempts">Clear
                         Filters</a>
                 @endif
             </form>

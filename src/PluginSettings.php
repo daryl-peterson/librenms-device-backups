@@ -18,6 +18,8 @@ use App\Models\Plugin;
 use Closure;
 use DRP\DeviceBackups\Backup\BackupDebugLog;
 use DRP\DeviceBackups\Backup\BackupSchedule;
+use DRP\DeviceBackups\Backup\BackupFailure;
+use DRP\DeviceBackups\Backup\OffsiteSftp;
 use DRP\DeviceBackups\Log;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\Crypt;
@@ -69,6 +71,32 @@ class PluginSettings {
      */
     public static function hasSavedDatabase(array $settings): bool {
         return is_array($settings['database_connection'] ?? null);
+    }
+
+    public static function offsitePassword(#[\SensitiveParameter] array $saved, array $destination): ?string {
+        foreach (['host', 'port', 'username', 'fingerprint'] as $key) {
+            if (($saved[$key] ?? null) !== ($destination[$key] ?? null)) {
+                return null;
+            }
+        }
+
+        return isset($saved['encrypted_password']) ? Crypt::decryptString($saved['encrypted_password']) : null;
+    }
+
+    public function saveOffsiteDestination(array $destination, #[\SensitiveParameter] ?string $password): bool {
+        return $this->updateSettings(static function (array $settings) use ($destination, $password): array {
+            $saved = $settings[OffsiteSftp::SETTINGS_KEY] ?? [];
+            if ($password === null || $password === '') {
+                $password = self::offsitePassword($saved, $destination);
+            }
+            if ($password === null) {
+                throw new BackupFailure('Enter the SFTP password for this destination.');
+            }
+
+            $destination['encrypted_password'] = Crypt::encryptString($password);
+            $settings[OffsiteSftp::SETTINGS_KEY] = $destination;
+            return $settings;
+        });
     }
 
     /**

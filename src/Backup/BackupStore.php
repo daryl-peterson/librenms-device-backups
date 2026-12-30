@@ -87,23 +87,23 @@ final class BackupStore {
     }
 
     /** Record a verified capture and return the outcome for this attempt. */
-    public function recordCapture(array $result, string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null): array {
-        return $this->recordAttempt($result, $archive, $archiveLimit, $comparisonPassword);
+    public function recordCapture(array $result, string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null, bool $offsite = false): array {
+        return $this->recordAttempt($result, $archive, $archiveLimit, $comparisonPassword, $offsite);
     }
 
     /** Publish a verified upload and its completed run together. */
-    public function recordUpload(array $result, string $archive, int $archiveLimit): array {
-        return $this->db->transaction(function () use ($result, $archive, $archiveLimit): array {
+    public function recordUpload(array $result, string $archive, int $archiveLimit, bool $offsite = false): array {
+        return $this->db->transaction(function () use ($result, $archive, $archiveLimit, $offsite): array {
             $result['run_id'] = $this->start();
-            $attempt = $this->recordCapture($result, $archive, $archiveLimit);
+            $attempt = $this->recordCapture($result, $archive, $archiveLimit, offsite: $offsite);
             $this->finish($result['run_id'], false, 'not_sent');
 
             return $attempt;
         }, 3);
     }
 
-    private function recordAttempt(array $result, ?string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null): array {
-        return $this->db->transaction(function () use ($result, $archive, $archiveLimit, $comparisonPassword): array {
+    private function recordAttempt(array $result, ?string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null, bool $offsite = false): array {
+        return $this->db->transaction(function () use ($result, $archive, $archiveLimit, $comparisonPassword, $offsite): array {
             $change = null;
             $device = $result['device_id'];
             $fingerprint = $result['content_sha256'] ?? null;
@@ -120,6 +120,9 @@ final class BackupStore {
                 }
             }
 
+            if ($offsite && $archive !== null && $result['status'] === 'success') {
+                $result['sftp_due_at'] = now('UTC');
+            }
             $id = $this->db->table('device_backup_results')->insertGetId($result);
             if ($archive !== null) {
                 $this->storeArchive($id, $archive, $result);
@@ -130,7 +133,7 @@ final class BackupStore {
                     }
                     // A return to an older configuration is a change. Keep its newest copy.
                     $duplicates = $this->storedArchives($device, $programming)->where('content_sha256', $fingerprint)->where('id', '<', $id);
-                    $this->removeArchives($duplicates, $device, 'Duplicate removed');
+                    $this->removeArchives($duplicates->whereNull('sftp_due_at'), $device, 'Duplicate removed');
                 }
             }
 
@@ -145,6 +148,47 @@ final class BackupStore {
 
             return $attempt;
         }, 3);
+    }
+
+    public function dueSftpUploads(int $limit): Collection {
+        return $this->db->table('device_backup_results')->where('sftp_due_at', '<=', now('UTC'))
+            ->orderBy('sftp_due_at')->orderBy('id')->limit($limit)
+            ->get(['id', 'device_id', 'profile', 'sha256', 'archive_bytes', 'content_sha256', 'sftp_attempts']);
+    }
+
+    public function finishSftpUpload(object $archive, bool $uploaded, int $archiveLimit): void {
+        $this->db->transaction(function () use ($archive, $uploaded, $archiveLimit): void {
+            $attempts = $archive->sftp_attempts + 1;
+            $now = now('UTC');
+            $updated = $this->db->table('device_backup_results')->where('id', $archive->id)->whereNotNull('sftp_due_at')
+                ->update([
+                    'sftp_attempts' => $attempts,
+                    'sftp_uploaded_at' => $uploaded ? $now : null,
+                    'sftp_due_at' => $uploaded ? null : $now->copy()->addMinutes(2 ** min($attempts - 1, 6)),
+                ]);
+            if (!$updated || !$uploaded) {
+                return;
+            }
+
+            $device = $archive->device_id;
+            $programming = $archive->profile === Web600Collector::PROGRAMMING_PROFILE;
+            $stored = $this->storedArchives($device, $programming);
+            if ($archive->content_sha256 !== null
+                && (clone $stored)->where('content_sha256', $archive->content_sha256)->where('id', '>', $archive->id)->exists()) {
+                $this->removeArchives((clone $stored)->where('id', $archive->id), $device, 'Duplicate removed');
+            }
+            if ($archiveLimit > 0) {
+                $this->expireArchives($device, $archiveLimit, $programming);
+            }
+        }, 3);
+    }
+
+    public function sftpQueueSummary(): object {
+        return $this->db->table('device_backup_results')
+            ->selectRaw('COUNT(CASE WHEN sftp_due_at IS NOT NULL THEN 1 END) AS pending')
+            ->selectRaw('COUNT(CASE WHEN sftp_due_at IS NOT NULL AND sftp_attempts > 0 THEN 1 END) AS retrying')
+            ->selectRaw('MAX(sftp_uploaded_at) AS last_uploaded')
+            ->first();
     }
 
     private function storeArchive(int $id, string $archive, array $result): void {
@@ -195,7 +239,7 @@ final class BackupStore {
             return;
         }
 
-        $this->removeArchives($archives->where('id', '<', $oldestKept), $device, 'Retention limit reached');
+        $this->removeArchives($archives->where('id', '<', $oldestKept)->whereNull('sftp_due_at'), $device, 'Retention limit reached');
     }
 
     private function removeArchives(Builder $archives, int $device, string $action, ?Authenticatable $actor = null): void {
@@ -206,7 +250,7 @@ final class BackupStore {
             $this->db->table('device_backup_audit')->insert($events->values()->all());
             $this->db->table('device_backup_chunks')->whereIn('result_id', $batch)->delete();
             $this->db->table('device_backup_results')->whereIn('id', $batch)
-                ->update(['sha256' => null, 'archive_bytes' => null, 'integrity_requested_at' => null]);
+                ->update(['sha256' => null, 'archive_bytes' => null, 'integrity_requested_at' => null, 'sftp_due_at' => null]);
         }
     }
 
@@ -393,6 +437,16 @@ final class BackupStore {
             ->orderByDesc('id')->simplePaginate(10, ['*'], 'runs_page')->withQueryString();
     }
 
+    /** @return list<string> */
+    public function resultProfiles(): array {
+        return $this->db->table('device_backup_results')
+            ->where('profile', '<>', '')
+            ->distinct()
+            ->orderBy('profile')
+            ->pluck('profile')
+            ->all();
+    }
+
     /**
      * Get a paginated list of backup results.
      *
@@ -402,6 +456,7 @@ final class BackupStore {
      * @param string $search A substring of the hostname, profile, or details.
      * @param string|null $sort The result column key to sort by.
      * @param string $direction The sort direction.
+     * @param string|null $profile The exact recorded profile to filter by.
      * @return Paginator
      *
      * @since 0.0.1
@@ -413,11 +468,13 @@ final class BackupStore {
         string $search = '',
         ?string $sort = null,
         string $direction = 'desc',
+        ?string $profile = null,
     ): Paginator {
         $query = $this->resultDetails()
             ->when($device !== null, fn(Builder $query) => $query->where('results.device_id', $device))
             ->when($run !== null, fn(Builder $query) => $query->where('results.run_id', $run))
-            ->when($status !== null, fn(Builder $query) => $query->where('results.status', $status));
+            ->when($status !== null, fn(Builder $query) => $query->where('results.status', $status))
+            ->when($profile !== null, fn(Builder $query) => $query->where('results.profile', $profile));
 
         if ($search !== '') {
             $pattern = '%' . strtr(mb_strtolower($search), ['!' => '!!', '%' => '!%', '_' => '!_']) . '%';

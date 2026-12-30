@@ -95,7 +95,7 @@ final class BackupControllerTest extends PluginTestCase {
         $before = $save($device->getKey(), '2026-12-03 12:00:00', "# Built on Monday\nheader\n ntp clock-period 100\nntp server 192.0.2.1\npassword fixture-context\n");
         $updated = "# Built on Friday\nheader\n\tNTP clock-period 101\n# Generated at 08:30\nntp server 192.0.2.2\n# GeneratedOverride changed\npassword fixture-context\n";
         $save($device->getKey(), '2026-12-08 12:00:00', $updated);
-        $save($other->getKey(), '2026-12-02 12:00:00', "# Built on Monday\nsame config\nntp clock-period 100\n# Generated yesterday\n");
+        $save($other->getKey(), '2026-12-02 12:00:00', "# Built on Monday\nsame config\nntp clock-period 100\n# Generated yesterday\n# Finished MON DEC 28 00:00:13 2026 UTC\n");
         $save($other->getKey(), '2026-12-08 12:00:00', "# Built on Friday\nsame config\n# Generated today");
         $last = $save($device->getKey(), '2026-12-10 12:00:00', $updated);
         $later = $save($device->getKey(), '2026-12-12 12:00:00', "later configuration\n");

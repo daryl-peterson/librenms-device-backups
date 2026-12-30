@@ -18,6 +18,19 @@ use ZipArchive;
  * @since       0.0.1
  */
 final class ArchivesTest extends TemporaryFilesTestCase {
+    public function testTimosFingerprintIgnoresOnlyTheFinishedFooter(): void {
+        $path = $this->path('running-config.txt');
+        $members = ['running-config.txt' => $path];
+        file_put_contents($path, "exit all\r\n# Finished MON DEC 28 00:00:13 2026 UTC\r\n");
+        $before = Archives::captureFingerprint($members, 'timos');
+        $otherProfile = Archives::captureFingerprint($members, 'ios');
+
+        file_put_contents($path, "exit all\r\n# Finished TUE DEC 29 00:00:13 2026 UTC\r\n");
+        self::assertSame($before, Archives::captureFingerprint($members, 'timos'));
+        self::assertNotSame($otherProfile, Archives::captureFingerprint($members, 'ios'));
+        file_put_contents($path, "exit all\r\n# FinishedOverride\r\n");
+        self::assertNotSame($before, Archives::captureFingerprint($members, 'timos'));
+    }
     public function testCreatesAnAes256ZipWithVerifiableContents(): void {
         Archives::verifyAvailable();
         $source = $this->path('source.txt');

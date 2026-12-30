@@ -23,6 +23,7 @@ use DRP\DeviceBackups\Backup\BackupFailure;
 use DRP\DeviceBackups\Backup\BackupSchedule;
 use DRP\DeviceBackups\Backup\BackupStore;
 use DRP\DeviceBackups\Backup\ManualBackupRequests;
+use DRP\DeviceBackups\Backup\OffsiteSftp;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\Backup\WeeklyBackupReport;
@@ -71,15 +72,22 @@ final class BackupController extends Controller {
         $pname = $this->plugin->name;
 
         try {
+            $profiles = $store->resultProfiles();
+            $profile = $request->query('profile');
+            $profile = in_array($profile, $profiles, true) ? $profile : null;
+
             return view($pname . '::backup-status', [
                 'plugin' => $this->plugin,
                 'summary' => $store->statusSummary(),
                 'runs' => $store->runs(),
-                'results' => $store->results(run: $run, status: $status, search: $search, sort: $sort, direction: $direction)
-                    ->fragment('backup-attempts'),
+                'results' => $store->results(
+                    run: $run, status: $status, search: $search, sort: $sort, direction: $direction, profile: $profile,
+                )->fragment('backup-attempts'),
                 'run' => $run,
                 'selectedRun' => $run === null ? null : $store->findRun($run),
                 'status' => $status,
+                'profiles' => $profiles,
+                'profile' => $profile,
                 'search' => $search,
                 'sort' => $sort,
                 'direction' => $direction,
@@ -189,7 +197,7 @@ final class BackupController extends Controller {
         $id = (int) $device->getKey();
         $page = max(1, $request->integer('page', 1));
         if ($request->input('from') === 'status' && $request->input('action') === 'verify') {
-            $filters = array_filter($request->only(['run', 'status', 'search', 'sort', 'direction', 'runs_page']), 'is_scalar');
+            $filters = array_filter($request->only(['run', 'status', 'profile', 'search', 'sort', 'direction', 'runs_page']), 'is_scalar');
             $redirect = redirect()->to(route('device-backups.backups.status', $filters + ['page' => $page]) . '#backup-attempts');
         } else {
             $redirect = redirect()->route('device-backups.backups.history', ['device' => $id, 'page' => $page]);
@@ -352,7 +360,9 @@ final class BackupController extends Controller {
                 throw new BackupFailure('Could not verify the size of the uploaded backup.');
             }
 
-            $limit = (int) (PluginData::getSettings()['backups_per_device'] ?? 0);
+            $settings = PluginData::getSettings();
+            $limit = (int) ($settings['backups_per_device'] ?? 0);
+            $offsite = (bool) ($settings[OffsiteSftp::SETTINGS_KEY]['enabled'] ?? false);
             $attempt = Target::withLockedDevice($device, static fn (Device $current): array => $store->recordUpload([
                 'device_id' => $current->getKey(),
                 'hostname' => $current->hostname,
@@ -361,7 +371,7 @@ final class BackupController extends Controller {
                 'sha256' => $checksum,
                 'archive_bytes' => $bytes,
                 'content_sha256' => hash('sha256', "upload\0$member\0" . $fingerprint),
-            ], $archive, $limit));
+            ], $archive, $limit, $offsite));
         } catch (BackupFailure $error) {
             return $redirect->with('error', $error->getMessage());
         } catch (QueryException | ModelNotFoundException) {
