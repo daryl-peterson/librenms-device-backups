@@ -13,10 +13,26 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
 
+/**
+ * LibreNMS Device Backups Upload Offsite Backups Command
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class UploadOffsiteBackups extends Command {
     protected $signature = 'device-backups:upload-offsite';
     protected $description = 'Send queued encrypted backup ZIPs to the off-site SFTP destination';
 
+    /**
+     * Execute the console command.
+     *
+     * @param OffsiteSftp $transport
+     * @return int
+     */
     public function handle(OffsiteSftp $transport): int {
         if (!PluginDb::isReady()) {
             $this->error(PluginDb::SETUP_REQUIRED);

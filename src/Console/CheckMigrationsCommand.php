@@ -1,16 +1,5 @@
 <?php
 
-/**
- * LibreNMS Device Backups Check Migrations Command
- *
- * @package     librenms-device-backups
- * @author      Daryl Peterson <@gmail.com>
- * @copyright   Copyright (c) 2026, Daryl Peterson
- * @license     https://opensource.org MIT License
- * @link        https://github.com/daryl-peterson/
- * @since       0.0.1
- */
-
 namespace DRP\DeviceBackups\Console;
 
 use DRP\DeviceBackups\MigrationChecker;

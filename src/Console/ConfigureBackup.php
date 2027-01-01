@@ -11,6 +11,16 @@ use DRP\DeviceBackups\Backup\Web600Collector;
 use DRP\DeviceBackups\PluginDb;
 use Illuminate\Console\Command;
 
+/**
+ * LibreNMS Device Backups Configure Backup Command
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class ConfigureBackup extends Command {
     protected $signature = 'device-backups:configure
         {device : LibreNMS device ID}
@@ -24,6 +34,11 @@ final class ConfigureBackup extends Command {
 
     protected $description = 'Enroll a LibreNMS device for configuration backups';
 
+    /**
+     * Execute the console command.
+     *
+     * @return int
+     */
     public function handle(): int {
         if (!PluginDb::isReady()) {
             $this->error(PluginDb::SETUP_REQUIRED);
@@ -122,15 +137,23 @@ final class ConfigureBackup extends Command {
             $enable = $this->secret('Enable password (press Enter if unused)', false);
         }
 
-        if ($user === '' || !$port || !SshConnection::validFingerprint($fingerprint) || !is_string($password) || $password === ''
-            || preg_match('/[\r\n]/', $enable ?? '') || (Target::needsCliHostname($profile) && !preg_match('/\A[a-zA-Z0-9_.-]+\z/', $promptName))) {
+        if (
+            $user === '' || !$port || !SshConnection::validFingerprint($fingerprint) || !is_string($password) || $password === ''
+            || preg_match('/[\r\n]/', $enable ?? '') || (Target::needsCliHostname($profile) && !preg_match('/\A[a-zA-Z0-9_.-]+\z/', $promptName))
+        ) {
             $this->error('Check the SSH credentials, port, host key fingerprint, and CLI hostname.');
             return self::FAILURE;
         }
 
         if (!Target::save($device, [
-            'profile' => $profile, 'user' => $user, 'port' => $port, 'fingerprint' => $fingerprint,
-            'password' => $password, 'prompt_name' => $promptName, 'enable' => $enable, 'server_paths' => $serverPaths,
+            'profile' => $profile,
+            'user' => $user,
+            'port' => $port,
+            'fingerprint' => $fingerprint,
+            'password' => $password,
+            'prompt_name' => $promptName,
+            'enable' => $enable,
+            'server_paths' => $serverPaths,
         ])) {
             $this->error('Could not save the device backup settings.');
             return self::FAILURE;

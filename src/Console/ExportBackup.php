@@ -8,11 +8,26 @@ use DRP\DeviceBackups\PluginDb;
 use Illuminate\Console\Command;
 use Throwable;
 
+/**
+ * LibreNMS Device Backups Export Backup Command
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class ExportBackup extends Command {
     protected $signature = 'device-backups:export {result : Successful backup result ID} {path : New ZIP filename}';
 
     protected $description = 'Export and verify an encrypted backup stored in the backup database';
 
+    /**
+     * Execute the console command.
+     *
+     * @return int
+     */
     public function handle(): int {
         if (!PluginDb::isReady()) {
             $this->error(PluginDb::SETUP_REQUIRED);
