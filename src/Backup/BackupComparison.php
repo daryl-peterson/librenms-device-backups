@@ -6,10 +6,24 @@ use RuntimeException;
 use Symfony\Component\Process\Process;
 use ZipArchive;
 
+/**
+ * Comparison utilities for device backup configurations.
+ *
+ * @since 0.0.1
+ */
 final class BackupComparison {
     private const MAX_CONFIG_BYTES = 1024 * 1024;
     private const MAX_ARCHIVE_BYTES = 2 * self::MAX_CONFIG_BYTES;
 
+    /**
+     * Determine if the given backup pair is supported for comparison.
+     *
+     * @param object|null $latest The latest backup object.
+     * @param object|null $previous The previous backup object.
+     * @return bool True if the comparison is supported, false otherwise.
+     *
+     * @since 0.0.1
+     */
     public static function supports(?object $latest, ?object $previous): bool {
         $profile = $latest->profile ?? null;
 
@@ -19,6 +33,17 @@ final class BackupComparison {
                 || in_array($profile, ['routeros', Web600Collector::PROFILE], true));
     }
 
+    /**
+     * Compare two backup configurations and return the diff.
+     *
+     * @param BackupStore $store The backup store instance.
+     * @param object $previous The previous backup object.
+     * @param object $latest The latest backup object.
+     * @param string $password The encryption password.
+     * @return string The unified diff output.
+     *
+     * @since 0.0.1
+     */
     public static function compare(
         BackupStore $store,
         object $previous,
@@ -36,8 +61,15 @@ final class BackupComparison {
             $after = self::stageConfig($latestText);
             try {
                 $process = new Process([
-                    'diff', '-u', '--label', 'From', '--label', 'To', '--',
-                    stream_get_meta_data($before)['uri'], stream_get_meta_data($after)['uri'],
+                    'diff',
+                    '-u',
+                    '--label',
+                    'From',
+                    '--label',
+                    'To',
+                    '--',
+                    stream_get_meta_data($before)['uri'],
+                    stream_get_meta_data($after)['uri'],
                 ]);
                 $process->setTimeout(5);
                 try {
@@ -58,6 +90,17 @@ final class BackupComparison {
         }
     }
 
+    /**
+     * Determine if there are changes between two backup configurations.
+     *
+     * @param BackupStore $store The backup store instance.
+     * @param object $previous The previous backup object.
+     * @param object $latest The latest backup object.
+     * @param string $password The encryption password.
+     * @return bool True if there are changes, false otherwise.
+     *
+     * @since 0.0.1
+     */
     public static function hasChanges(
         BackupStore $store,
         object $previous,
@@ -69,6 +112,18 @@ final class BackupComparison {
         return $previousText !== $latestText;
     }
 
+    /**
+     * Read the configuration contents for a pair of backups.
+     *
+     * @param BackupStore $store The backup store instance.
+     * @param object $previous The previous backup object.
+     * @param object $latest The latest backup object.
+     * @param string $password The encryption password.
+     * @param ComparisonRedactor $redactor The redactor instance.
+     * @return array An array containing the previous and latest configuration contents.
+     *
+     * @since 0.0.1
+     */
     private static function readPair(
         BackupStore $store,
         object $previous,
@@ -89,7 +144,14 @@ final class BackupComparison {
         ];
     }
 
-    /** Align removed and added lines within each contiguous change in a unified diff. */
+    /**
+     * Align removed and added lines within each contiguous change in a unified diff.
+     *
+     * @param string $diff The unified diff string.
+     * @return array The side-by-side representation of the diff.
+     *
+     * @since 0.0.1
+     */
     public static function sideBySide(string $diff): array {
         $hunks = [];
         $old = $new = [];
@@ -145,6 +207,17 @@ final class BackupComparison {
         return ['hunks' => $hunks, 'truncated' => $truncated];
     }
 
+    /**
+     * Read the configuration contents from a backup archive.
+     *
+     * @param BackupStore $store The backup store instance.
+     * @param object $result The backup object.
+     * @param string $member The member name inside the archive.
+     * @param string $password The encryption password.
+     * @return string The normalized configuration contents.
+     *
+     * @since 0.0.1
+     */
     private static function readConfig(
         BackupStore $store,
         object $result,
@@ -192,7 +265,15 @@ final class BackupComparison {
         return self::normalize($text, $result->profile);
     }
 
-    /** Apply the same noise filters before fingerprinting and before rendering a diff. */
+    /**
+     * Apply the same noise filters before fingerprinting and before rendering a diff.
+     *
+     * @param string $text The configuration text.
+     * @param string $profile The profile for normalization.
+     * @return string The normalized configuration text.
+     *
+     * @since 0.0.1
+     */
     public static function normalize(#[\SensitiveParameter] string $text, string $profile): string {
         $text = str_replace("\r\n", "\n", $text);
         if ($profile === 'timos') {
@@ -202,9 +283,22 @@ final class BackupComparison {
         return preg_replace('/^(?:(?i:\h*(?:no\h+)?ntp\h+clock-period)(?=\h|\n|\z)|# Built on|# Generated )[^\n]*(?:\n|\z)/m', '', $text);
     }
 
-    /** Recheck captures saved with the old fingerprint rules before storing a duplicate. */
+    /**
+     * Recheck captures saved with the old fingerprint rules before storing a duplicate.
+     *
+     * @param BackupStore $store The backup store instance.
+     * @param object $previous The previous backup object.
+     * @param string $fingerprint The fingerprint to compare against.
+     * @param string $password The encryption password.
+     * @return bool True if the capture matches the old fingerprint, false otherwise.
+     *
+     * @since 0.0.1
+     */
     public static function matchesSwitchCapture(
-        BackupStore $store, object $previous, string $fingerprint, #[\SensitiveParameter] string $password
+        BackupStore $store,
+        object $previous,
+        string $fingerprint,
+        #[\SensitiveParameter] string $password
     ): bool {
         $member = Target::archiveMember($previous->profile);
         try {
@@ -216,11 +310,26 @@ final class BackupComparison {
         }
     }
 
+    /**
+     * Strip the TIMOS footer from the configuration text.
+     *
+     * @param string $text The configuration text.
+     * @return string The configuration text without the TIMOS footer.
+     *
+     * @since 0.0.1
+     */
     public static function stripTimosFooter(string $text): string {
         return preg_replace('/^\h*# Finished(?=\h|\r?\n|\z)[^\n]*(?:\n|\z)/m', '', $text);
     }
 
-    /** @return resource */
+    /**
+     * Stage the configuration text into a temporary file for comparison.
+     *
+     * @param string $text The configuration text.
+     * @return resource The temporary file resource containing the configuration.
+     *
+     * @since 0.0.1
+     */
     private static function stageConfig(#[\SensitiveParameter] string $text) {
         $config = tmpfile();
         if ($config === false) {

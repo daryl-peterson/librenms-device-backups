@@ -8,8 +8,29 @@ use PharData;
 use RecursiveIteratorIterator;
 use RuntimeException;
 
+/**
+ * Handle Netonix native backup archives.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class NetonixArchive {
-    /** Validate a native archive and hash its files independently of tar headers and ordering. */
+
+    /**
+     * Validate a native archive and hash its files independently of tar headers and ordering.
+     *
+     * @param string $path The path to the Netonix native backup archive.
+     *
+     * @return string The fingerprint of the archive.
+     *
+     * @throws BackupFailure If the archive is invalid or cannot be read.
+     *
+     * @since 0.0.1
+     */
     public static function fingerprint(string $path): string {
         $path = realpath($path);
         $bytes = $path === false ? false : file_get_contents($path, length: SshCapture::CONFIG_LIMIT + 1);

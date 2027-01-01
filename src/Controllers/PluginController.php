@@ -104,6 +104,14 @@ class PluginController extends Controller {
         ]);
     }
 
+    /**
+     * Save the plugin database settings.
+     *
+     * @param Request $request
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function checkUpdate(PluginUpdater $updater): RedirectResponse {
         $this->validateAdmin();
         $latest = $updater->check();
@@ -113,6 +121,15 @@ class PluginController extends Controller {
         );
     }
 
+    /**
+     * Install a plugin update.
+     *
+     * @param Request $request
+     * @param PluginUpdater $updater
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function installUpdate(Request $request, PluginUpdater $updater): RedirectResponse {
         $this->validateAdmin();
         abort_unless(PluginData::getPluginModel()?->plugin_active, 404);
@@ -124,6 +141,14 @@ class PluginController extends Controller {
         );
     }
 
+    /**
+     * Save the debug logging setting.
+     *
+     * @param Request $request
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function saveDebugLogging(Request $request): RedirectResponse {
         $this->validateAdmin();
         $enabled = $request->validate(['enabled' => ['required', 'boolean']])['enabled'];
@@ -138,6 +163,13 @@ class PluginController extends Controller {
             : $this->settingsResponse($request, true, 'error', 'Could not save the debug logging setting.');
     }
 
+    /**
+     * Download the debug log.
+     *
+     * @return Response
+     *
+     * @since 0.0.1
+     */
     public function downloadDebugLog(): Response {
         $this->validateAdmin();
         $log = BackupDebugLog::read();
@@ -217,6 +249,14 @@ class PluginController extends Controller {
         return $this->handleSettings($request, true);
     }
 
+    /**
+     * Handle SFTP settings.
+     *
+     * @param Request $request
+     * @return JsonResponse|RedirectResponse
+     *
+     * @since 0.0.1
+     */
     private function handleSftp(Request $request): JsonResponse|RedirectResponse {
         $this->validateAdmin();
         $test = $request->input('settings_action') === 'sftp-test';
@@ -271,6 +311,14 @@ class PluginController extends Controller {
             : 'Off-site SFTP settings saved.');
     }
 
+    /**
+     * Save the ZIP archive password.
+     *
+     * @param Request $request
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     private function saveArchivePassword(Request $request): RedirectResponse {
         $this->validateAdmin();
         $validator = Validator::make(
@@ -433,6 +481,14 @@ class PluginController extends Controller {
         };
     }
 
+    /**
+     * Verify the database connection with the provided settings.
+     *
+     * @param array $database
+     * @return void
+     *
+     * @since 0.0.1
+     */
     protected function verifyDatabaseConnection(#[\SensitiveParameter] array $database): void {
         PluginDb::testConnection($database);
     }

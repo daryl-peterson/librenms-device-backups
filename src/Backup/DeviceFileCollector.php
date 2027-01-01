@@ -5,6 +5,16 @@ namespace DRP\DeviceBackups\Backup;
 use DOMDocument;
 use phpseclib4\Net\SSH2;
 
+/**
+ * Collect configuration files from network devices.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class DeviceFileCollector {
     /**
      * Capture the configuration file from the device.
@@ -51,6 +61,15 @@ final class DeviceFileCollector {
         }
     }
 
+    /**
+     * Validate the pfSense configuration XML.
+     *
+     * @param string $text The XML configuration text.
+     *
+     * @throws BackupFailure If the XML is invalid or incomplete.
+     *
+     * @since 0.0.1
+     */
     private static function validatePfSense(#[\SensitiveParameter] string $text): void {
         if (!class_exists(DOMDocument::class)) {
             throw new BackupFailure('The PHP DOM extension is required to verify pfSense configuration backups.');
@@ -60,7 +79,8 @@ final class DeviceFileCollector {
         if (defined('LIBXML_NO_XXE')) {
             $flags |= LIBXML_NO_XXE;
         }
-        if (trim($text) === '' || !$xml->loadXML($text, $flags)
+        if (
+            trim($text) === '' || !$xml->loadXML($text, $flags)
             || $xml->doctype !== null || $xml->documentElement?->tagName !== 'pfsense'
             || $xml->documentElement->getElementsByTagName('system')->length === 0
         ) {

@@ -5,6 +5,16 @@ namespace DRP\DeviceBackups\Backup;
 use phpseclib4\Net\SSH2;
 use Throwable;
 
+/**
+ * Collect Netonix native backups over SSH.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class NetonixCollector {
     private const CLI_PROMPT = '~^[\w.()@/: -]+#\h*\z~m';
     private const SHELL_PROMPT = '~^[\w.-]+@[^:\r\n]+:/[^#\r\n]*#\h*\z~m';
@@ -13,6 +23,16 @@ final class NetonixCollector {
     private const BASE64 = '__NETONIX_NCFG_BASE64__';
     private const END = '__NETONIX_NCFG_END__';
 
+    /**
+     * Capture a Netonix native backup over SSH and store it at the specified path.
+     *
+     * @param SSH2 $ssh The SSH connection to the Netonix device.
+     * @param string $path The local path to store the captured backup.
+     *
+     * @throws BackupFailure If the backup cannot be captured or validated.
+     *
+     * @since 0.0.1
+     */
     public static function capture(SSH2 $ssh, string $path): void {
         $ssh->setTimeout(15);
         $ssh->setWindowColumns(160);

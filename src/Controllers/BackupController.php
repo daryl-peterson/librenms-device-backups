@@ -86,7 +86,12 @@ final class BackupController extends Controller {
                 'queueWarnings' => $store->queueWarnings($schedule->queueMinutes, !empty($settings[OffsiteSftp::SETTINGS_KEY]['enabled'])),
                 'runs' => $store->runs(),
                 'results' => $store->results(
-                    run: $run, status: $status, search: $search, sort: $sort, direction: $direction, profile: $profile,
+                    run: $run,
+                    status: $status,
+                    search: $search,
+                    sort: $sort,
+                    direction: $direction,
+                    profile: $profile,
                 )->fragment('backup-attempts'),
                 'run' => $run,
                 'selectedRun' => $run === null ? null : $store->findRun($run),
@@ -204,6 +209,15 @@ final class BackupController extends Controller {
         );
     }
 
+    /**
+     * Handle bulk actions on device backups.
+     *
+     * @param Request $request
+     * @param Device $device
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function bulk(Request $request, Device $device): RedirectResponse {
         $store = $this->store();
         Gate::authorize('view', $device);
@@ -253,6 +267,16 @@ final class BackupController extends Controller {
         return $redirect->with('success', $message . ' Selected archives: ' . count($data['archives']));
     }
 
+    /**
+     * Manage a single archive for the specified device.
+     *
+     * @param Request $request
+     * @param Device $device
+     * @param int $backup
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function manageArchive(Request $request, Device $device, int $backup): RedirectResponse {
         $store = $this->store();
         Gate::authorize('view', $device);
@@ -333,6 +357,15 @@ final class BackupController extends Controller {
         );
     }
 
+    /**
+     * Upload a backup for the specified device.
+     *
+     * @param Request $request
+     * @param Device $device
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function upload(Request $request, Device $device): RedirectResponse {
         $store = $this->store();
         Gate::authorize('view', $device);
@@ -377,7 +410,7 @@ final class BackupController extends Controller {
             $settings = PluginData::getSettings();
             $limit = (int) ($settings['backups_per_device'] ?? 0);
             $offsite = (bool) ($settings[OffsiteSftp::SETTINGS_KEY]['enabled'] ?? false);
-            $attempt = Target::withLockedDevice($device, static fn (Device $current): array => $store->recordUpload([
+            $attempt = Target::withLockedDevice($device, static fn(Device $current): array => $store->recordUpload([
                 'device_id' => $current->getKey(),
                 'hostname' => $current->hostname,
                 'profile' => $isWeb600 ? Web600Collector::PROGRAMMING_PROFILE : 'upload',
@@ -414,6 +447,14 @@ final class BackupController extends Controller {
         return $this->sendArchive($device);
     }
 
+    /**
+     * Compare two backups for the specified device.
+     *
+     * @param int $device
+     * @return Response
+     *
+     * @since 0.0.1
+     */
     public function compare(int $device): Response {
         $store = $this->store();
         $model = $this->visibleDevice($device);
@@ -457,6 +498,14 @@ final class BackupController extends Controller {
         ], $error === null ? 200 : 422, ['Cache-Control' => 'private, no-store']);
     }
 
+    /**
+     * Queue integrity checks for all backups.
+     *
+     * @param Request $request
+     * @return RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function verifyAll(Request $request): RedirectResponse {
         $store = $this->store();
         try {
@@ -471,6 +520,14 @@ final class BackupController extends Controller {
         ])->with('success', $count ? "New integrity checks queued: $count." : 'No additional archives to queue.');
     }
 
+    /**
+     * Display storage usage for backups.
+     *
+     * @param Request $request
+     * @return View|RedirectResponse
+     *
+     * @since 0.0.1
+     */
     public function storage(Request $request): View|RedirectResponse {
         $store = $this->store();
         try {
@@ -487,7 +544,10 @@ final class BackupController extends Controller {
             || (string) $row->device_id === $search);
         $page = max(1, min($request->integer('page', 1), (int) ceil($filtered->count() / 25)));
         $devices = new \Illuminate\Pagination\LengthAwarePaginator(
-            $filtered->forPage($page, 25)->values(), $filtered->count(), 25, $page,
+            $filtered->forPage($page, 25)->values(),
+            $filtered->count(),
+            25,
+            $page,
             ['path' => $request->url(), 'query' => ['search' => $search]]
         );
 
@@ -509,7 +569,14 @@ final class BackupController extends Controller {
             'failed' => $usage->sum('failed_count'),
         ]);
     }
-
+    /**
+     * Display the weekly backup report.
+     *
+     * @param Request $request
+     * @return Response
+     *
+     * @since 0.0.1
+     */
     public function weeklyReport(Request $request): Response {
         $store = $this->store();
         $timezone = BackupSchedule::fromSettings(PluginData::getSettings())->timezone;
@@ -525,9 +592,12 @@ final class BackupController extends Controller {
                 abort_unless($runId && ($run = $store->findRun($runId)), 404);
                 $end = CarbonImmutable::parse($run->started_at, 'UTC')->setTimezone($timezone);
             } elseif ($date !== null) {
-                abort_unless(is_string($date) && preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $date, $parts)
-                    && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]) && $date <= $now->format('Y-m-d'), 422,
-                    'Choose a valid report date up to today.');
+                abort_unless(
+                    is_string($date) && preg_match('/^([0-9]{4})-([0-9]{2})-([0-9]{2})$/D', $date, $parts)
+                        && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1]) && $date <= $now->format('Y-m-d'),
+                    422,
+                    'Choose a valid report date up to today.'
+                );
                 $end = min($now, CarbonImmutable::parse($date, $timezone)->endOfDay());
             }
 
@@ -557,7 +627,6 @@ final class BackupController extends Controller {
                 }
             }
             abort_if($device !== null && $selected === null, 404, 'No backup captures for this device in the selected week.');
-
         } catch (QueryException) {
             abort(503, 'The backup database is unavailable.');
         }
@@ -666,6 +735,15 @@ final class BackupController extends Controller {
         return "$name.$date.zip";
     }
 
+    /**
+     * Determine the sort order for backup results.
+     *
+     * @param Request $request
+     * @param array $excludedColumns
+     * @return array
+     *
+     * @since 0.0.1
+     */
     private function resultSort(Request $request, array $excludedColumns): array {
         $sort = $request->query('sort');
         if (!is_string($sort) || !isset(BackupStore::RESULT_SORT_COLUMNS[$sort]) || in_array($sort, $excludedColumns, true)) {

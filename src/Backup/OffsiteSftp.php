@@ -5,6 +5,16 @@ namespace DRP\DeviceBackups\Backup;
 use phpseclib4\Exception\BaseException as SshException;
 use phpseclib4\Net\SFTP;
 
+/**
+ * Handle off-site SFTP operations for device backups.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 class OffsiteSftp {
     public const SETTINGS_KEY = 'offsite_sftp';
 
@@ -37,7 +47,7 @@ class OffsiteSftp {
                     throw new BackupFailure('An off-site file already exists with a different size.');
                 }
                 $hash = hash_init('sha256');
-                $sftp->get($target, static fn (string $chunk) => hash_update($hash, $chunk));
+                $sftp->get($target, static fn(string $chunk) => hash_update($hash, $chunk));
                 if (!hash_equals($archive->sha256, hash_final($hash))) {
                     throw new BackupFailure('An off-site file already exists with different content.');
                 }
@@ -57,6 +67,17 @@ class OffsiteSftp {
         });
     }
 
+    /**
+     * Establish an SFTP connection and perform the specified operation.
+     *
+     * @param array $destination The SFTP destination details.
+     * @param string $password The password for the SFTP connection.
+     * @param \Closure $operation The operation to perform with the SFTP connection.
+     *
+     * @throws BackupFailure If the connection or operation fails.
+     *
+     * @since 0.0.1
+     */
     private function withConnection(
         #[\SensitiveParameter] array $destination,
         #[\SensitiveParameter] string $password,
@@ -77,6 +98,14 @@ class OffsiteSftp {
         }
     }
 
+    /**
+     * Remove a partial file from the SFTP server.
+     *
+     * @param SFTP $sftp The SFTP connection.
+     * @param string $path The path to the partial file.
+     *
+     * @since 0.0.1
+     */
     private static function removePartial(SFTP $sftp, string $path): void {
         try {
             if ($sftp->is_file($path)) {

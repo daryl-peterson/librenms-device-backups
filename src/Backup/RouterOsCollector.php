@@ -4,7 +4,28 @@ namespace DRP\DeviceBackups\Backup;
 
 use phpseclib4\Net\SSH2;
 
+/**
+ * Collect RouterOS configuration exports over SSH.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class RouterOsCollector {
+
+    /**
+     * Capture a RouterOS configuration export over SSH and store it at the specified path.
+     *
+     * @param SSH2 $ssh The SSH connection to the RouterOS device.
+     * @param string $path The local path to store the captured export.
+     *
+     * @throws BackupFailure If the export cannot be captured or validated.
+     *
+     * @since 0.0.1
+     */
     public static function capture(SSH2 $ssh, string $path): void {
         SshCapture::export($ssh, ':put [/system resource get version]', $path, 1024);
         $version = file_get_contents($path);
@@ -21,9 +42,11 @@ final class RouterOsCollector {
         }
 
         $text = str_replace("\r\n", "\n", ltrim($output, "\r\n"));
-        if (preg_match('/[\x00-\x08\x0B-\x1F\x7F]/', $text)
+        if (
+            preg_match('/[\x00-\x08\x0B-\x1F\x7F]/', $text)
             || preg_match('/^\h*(?:#\h*error exporting\b|failure:|syntax error\b|bad command name\b|expected end of command\b|not enough permissions\b)/im', $text)
-            || preg_match(SshCapture::CLI_ERRORS, $text)) {
+            || preg_match(SshCapture::CLI_ERRORS, $text)
+        ) {
             throw new BackupFailure('RouterOS reported an error or returned an incomplete export.');
         }
 

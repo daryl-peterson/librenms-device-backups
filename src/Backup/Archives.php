@@ -64,14 +64,33 @@ final class Archives {
         return self::zipFiles($target, [$member => $source], $password);
     }
 
+    /**
+     * Generate a fingerprint for a single member before ZIP encryption.
+     *
+     * @param string $member The member name.
+     * @param string $normalized The normalized content.
+     * @return string The fingerprint.
+     *
+     * @since 0.0.1
+     */
     public static function switchFingerprint(string $member, #[\SensitiveParameter] string $normalized): string {
         return hash('sha256', pack('N', strlen($member)) . $member . hash('sha256', $normalized, true));
     }
 
-    /** Fingerprint the captured member names and contents before ZIP encryption. */
+    /**
+     * Fingerprint the captured member names and contents before ZIP encryption.
+     *
+     * @param array $sources The sources to fingerprint.
+     * @param string|null $profile The profile for normalization.
+     * @return string The fingerprint.
+     *
+     * @since 0.0.1
+     */
     public static function captureFingerprint(array $sources, ?string $profile = null): string {
-        if (count($sources) === 1 && in_array($profile, Target::SWITCHES, true)
-            && array_key_first($sources) === Target::archiveMember($profile)) {
+        if (
+            count($sources) === 1 && in_array($profile, Target::SWITCHES, true)
+            && array_key_first($sources) === Target::archiveMember($profile)
+        ) {
             $member = array_key_first($sources);
             $text = file_get_contents($sources[$member]);
             if ($text === false) {
@@ -106,7 +125,16 @@ final class Archives {
         return hash_final($capture);
     }
 
-    /** Create an encrypted ZIP and verify every member before publishing it. */
+    /**
+     * Create an encrypted ZIP and verify every member before publishing it.
+     *
+     * @param string $target The target ZIP file path.
+     * @param array $sources The source files to include.
+     * @param string $password The encryption password.
+     * @return string The path to the created ZIP file.
+     *
+     * @since 0.0.1
+     */
     public static function zipFiles(string $target, array $sources, #[\SensitiveParameter] string $password): string {
         $partial = $target . '.partial';
         $zip = new ZipArchive();

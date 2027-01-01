@@ -4,7 +4,32 @@ namespace DRP\DeviceBackups\Backup;
 
 use phpseclib4\Net\SSH2;
 
+/**
+ * Collect switch configurations over SSH.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class SwitchCliCollector {
+
+    /**
+     * Capture the running configuration of a switch and store it at the specified path.
+     *
+     * @param SSH2 $ssh The SSH connection to the switch.
+     * @param string $hostname The hostname of the switch.
+     * @param string $profile The switch profile.
+     * @param string|null $enable The enable password, if required.
+     * @param string $path The local path to store the captured configuration.
+     * @param BackupDebugLog|null $debug Optional debug log.
+     *
+     * @throws BackupFailure If the configuration cannot be captured or staged.
+     *
+     * @since 0.0.1
+     */
     public static function capture(SSH2 $ssh, string $hostname, string $profile, #[\SensitiveParameter] ?string $enable, string $path, ?BackupDebugLog $debug = null): void {
         $configuration = self::switchConfig($ssh, $hostname, $profile, $enable, $debug);
         $debug?->step('stage configuration');

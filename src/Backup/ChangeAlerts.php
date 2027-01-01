@@ -6,6 +6,20 @@ use Illuminate\Support\Facades\Route;
 use LibreNMS\Util\Mail;
 use Throwable;
 
+use DRP\DeviceBackups\Backup\BackupComparison;
+use DRP\DeviceBackups\Backup\BackupStore;
+
+/**
+ * Handles change alerts for device backups.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ *
+ */
 final class ChangeAlerts {
     public const CONFIGURATION_CHANGED = 'Configuration changed';
 
@@ -28,6 +42,17 @@ final class ChangeAlerts {
         }
     }
 
+    /**
+     * Send a change alert email to the specified recipient.
+     *
+     * @param string $recipient The email address of the recipient.
+     * @param int $run The backup run ID.
+     * @param array $changes The list of changes detected.
+     *
+     * @return string The status of the email sending ('sent', 'failed', or 'not_sent').
+     *
+     * @since 0.0.1
+     */
     public static function send(string $recipient, int $run, array $changes): string {
         if (!$changes) {
             return 'not_sent';
@@ -44,8 +69,14 @@ final class ChangeAlerts {
                 }
             }
 
-            return Mail::send($recipient, "Device Backups configuration alert · run #$run",
-                implode("\n", $lines), false, false, false) ? 'sent' : 'failed';
+            return Mail::send(
+                $recipient,
+                "Device Backups configuration alert · run #$run",
+                implode("\n", $lines),
+                false,
+                false,
+                false
+            ) ? 'sent' : 'failed';
         } catch (Throwable) {
             return 'failed';
         }

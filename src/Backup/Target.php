@@ -65,6 +65,14 @@ final class Target {
         return [...self::SWITCHES, ...array_keys(self::CONFIG_FILES), ...array_keys(self::CONFIG_EXPORTS), Web600Collector::PROFILE, ...self::SERVERS];
     }
 
+    /**
+     * Determine if the given device is a Web600 device.
+     *
+     * @param Device $device
+     * @return bool
+     *
+     * @since 0.0.1
+     */
     public static function isWeb600(Device $device): bool {
         if (self::profile($device) === Web600Collector::PROFILE) {
             return true;
@@ -109,7 +117,15 @@ final class Target {
 
         return in_array($profile, self::SWITCHES, true) ? 'running-config.txt' : 'configuration-and-state.tar.gz';
     }
-    /** Return the archive member names and capture settings for a device backup. */
+
+    /**
+     * Return the archive member names and capture settings for a device backup.
+     *
+     * @param array $settings
+     * @return array
+     *
+     * @since 0.0.1
+     */
     public static function captures(#[\SensitiveParameter] array $settings): array {
         $profile = $settings['profile'];
         $groups = ServerPaths::groups($profile);

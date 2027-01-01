@@ -5,9 +5,24 @@ namespace DRP\DeviceBackups\Backup;
 use DOMDocument;
 use DOMElement;
 
-/** Mask credentials in comparison output while preserving password-only changes. */
+/**
+ * Mask credentials in comparison output while preserving password-only changes.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class ComparisonRedactor {
     private const MASK = '[redacted]';
+
+    /**
+     * Regular expression to match CLI credentials.
+     *
+     * @since 0.0.1
+     */
     private const CLI_CREDENTIAL = <<<'REGEX'
         ~(?<prefix>
             (?<![\w.-])
@@ -26,11 +41,26 @@ final class ComparisonRedactor {
     private readonly string $key;
     private readonly string $prefix;
 
+    /**
+     * ComparisonRedactor constructor.
+     *
+     * @since 0.0.1
+     */
     public function __construct() {
         $this->key = random_bytes(32);
         $this->prefix = '__credential_' . bin2hex(random_bytes(12)) . '_';
     }
 
+    /**
+     * Prepare the text for comparison by redacting sensitive information.
+     *
+     * @param string $text The text to prepare.
+     * @param string $profile The profile of the device.
+     *
+     * @return string The redacted text.
+     *
+     * @since 0.0.1
+     */
     public function prepare(#[\SensitiveParameter] string $text, string $profile): string {
         if ($profile === 'pfsense') {
             return $this->xml($text);
@@ -38,7 +68,7 @@ final class ComparisonRedactor {
 
         $text = preg_replace_callback(
             '~-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\z)~',
-            fn (array $match): string => $this->token($match[0]),
+            fn(array $match): string => $this->token($match[0]),
             $text,
         );
         if ($text === null) {
@@ -52,17 +82,37 @@ final class ComparisonRedactor {
             while ($i + 1 < $count && (strlen($lines[$i]) - strlen(rtrim($lines[$i], '\\'))) % 2 === 1) {
                 $line .= "\n" . $lines[++$i];
             }
-            $line = preg_replace_callback(self::CLI_CREDENTIAL,
-                fn (array $match): string => $match['prefix'] . $this->token($match['value']), $line, 1);
+            $line = preg_replace_callback(
+                self::CLI_CREDENTIAL,
+                fn(array $match): string => $match['prefix'] . $this->token($match['value']),
+                $line,
+                1
+            );
             $output[] = $this->maskUrlPassword($line);
         }
         return implode("\n", $output);
     }
 
+    /**
+     * Display the diff with sensitive information masked.
+     *
+     * @param string $diff The diff to display.
+     * @return string The diff with sensitive information masked.
+     *
+     * @since 0.0.1
+     */
     public function display(string $diff): string {
         return preg_replace('~' . $this->prefix . '[0-9a-f]{64}~', self::MASK, $diff);
     }
 
+    /**
+     * Redact sensitive information from the XML configuration.
+     *
+     * @param string $text The XML configuration text.
+     * @return string The redacted XML configuration.
+     *
+     * @since 0.0.1
+     */
     private function xml(#[\SensitiveParameter] string $text): string {
         if (!class_exists(DOMDocument::class)) {
             throw new BackupFailure('PHP DOM is required to redact the XML configuration.');
@@ -83,6 +133,13 @@ final class ComparisonRedactor {
         return $result;
     }
 
+    /**
+     * Mask sensitive information in an XML element.
+     *
+     * @param DOMElement $element The XML element to mask.
+     *
+     * @since 0.0.1
+     */
     private function maskXmlElement(DOMElement $element): void {
         $credential = $this->credentialName($element->localName)
             || $this->credentialName($element->getAttribute('name'))
@@ -113,19 +170,36 @@ final class ComparisonRedactor {
         }
     }
 
+    /**
+     * Determine if the given name represents a credential.
+     *
+     * @param string $name The name to check.
+     * @return bool True if the name represents a credential, false otherwise.
+     *
+     * @since 0.0.1
+     */
     private function credentialName(string $name): bool {
         $name = strtolower(str_replace(['-', '_', '.'], '', $name));
         return preg_match('/password|passwd|passphrase|secret|bindpw|sharedkey|privatekey|privkey|authkey|community/', $name)
             || in_array($name, ['pass', 'pwd', 'psk', 'prv', 'key', 'bcrypt', 'bcrypthash', 'sha512hash', 'md5hash'], true);
     }
 
+    /**
+     * Mask the password in a URL.
+     *
+     * @param string|null $value The URL to mask.
+     * @return string The URL with the password masked.
+     * @throws BackupFailure If the URL cannot be safely redacted.
+     *
+     * @since 0.0.1
+     */
     private function maskUrlPassword(#[\SensitiveParameter] ?string $value): string {
         if ($value === null) {
             throw new BackupFailure('Could not redact credentials for comparison.');
         }
         $masked = preg_replace_callback(
             '~(?<prefix>\b[a-z][a-z0-9.+-]*://[^\s:/@<>"\x27]+:)(?<value>[^@\s/<>"\x27]+)(?=@)~i',
-            fn (array $match): string => $match['prefix'] . $this->token($match['value']),
+            fn(array $match): string => $match['prefix'] . $this->token($match['value']),
             $value,
         );
         if ($masked === null) {
@@ -134,6 +208,14 @@ final class ComparisonRedactor {
         return $masked;
     }
 
+    /**
+     * Generate a token for the given sensitive value.
+     *
+     * @param string $value The sensitive value to tokenize.
+     * @return string The token representing the sensitive value.
+     *
+     * @since 0.0.1
+     */
     private function token(#[\SensitiveParameter] string $value): string {
         return $this->prefix . hash_hmac('sha256', $value, $this->key) . str_repeat("\n", substr_count($value, "\n"));
     }

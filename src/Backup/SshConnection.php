@@ -58,6 +58,14 @@ final class SshConnection {
         return 'SHA256:' . rtrim(base64_encode(hash('sha256', $key, true)), '=');
     }
 
+    /**
+     * Generate a user-friendly message for SSH host key verification failures.
+     *
+     * @param BackupFailure|SshException $error
+     * @return string
+     *
+     * @since 0.0.1
+     */
     public static function hostKeyFailureMessage(BackupFailure|SshException $error): string {
         if ($error instanceof BackupFailure) {
             return $error->getMessage();

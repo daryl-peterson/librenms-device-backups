@@ -4,7 +4,26 @@ namespace DRP\DeviceBackups\Backup;
 
 use Carbon\CarbonImmutable;
 
+/**
+ * Weekly Backup Report
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class WeeklyBackupReport {
+
+    /**
+     * Get the start of the weekly backup period based on the given end date.
+     *
+     * @param CarbonImmutable $end
+     * @return CarbonImmutable
+     *
+     * @since 0.0.1
+     */
     public const LABELS = [
         'changed' => 'Changed',
         'unchanged' => 'No change',
@@ -13,10 +32,30 @@ final class WeeklyBackupReport {
         'unsupported' => 'Text comparison unavailable',
     ];
 
+    /**
+     * Get the start of the weekly backup period based on the given end date.
+     *
+     * @param CarbonImmutable $end
+     * @return CarbonImmutable
+     *
+     * @since 0.0.1
+     */
     public static function start(CarbonImmutable $end): CarbonImmutable {
         return $end->subWeek()->utc();
     }
 
+    /**
+     * Inspect the backup status for the given previous and latest backups.
+     *
+     * @param BackupStore $store
+     * @param object|null $previous
+     * @param object $latest
+     * @param mixed $password
+     * @param bool $includeDiff
+     * @return array
+     *
+     * @since 0.0.1
+     */
     public static function inspect(
         BackupStore $store,
         ?object $previous,
@@ -30,7 +69,8 @@ final class WeeklyBackupReport {
         if (!BackupComparison::supports($latest, $previous)) {
             return ['status' => 'unsupported'];
         }
-        if ($previous->content_sha256 !== null && $latest->content_sha256 !== null
+        if (
+            $previous->content_sha256 !== null && $latest->content_sha256 !== null
             && hash_equals($previous->content_sha256, $latest->content_sha256)
         ) {
             return ['status' => 'unchanged'];

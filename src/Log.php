@@ -1,16 +1,5 @@
 <?php
 
-/**
- * LibreNMS Device Backups Log Class.
- *
- * @package     device-backups
- * @author      Daryl Peterson <@gmail.com>
- * @copyright   Copyright (c) 2026, Daryl Peterson
- * @license     https://opensource.org MIT License
- * @link        https://github.com/daryl-peterson/
- * @since       0.0.1
- */
-
 namespace DRP\DeviceBackups;
 
 use Illuminate\Support\Facades\Log as Logger;
@@ -35,21 +24,54 @@ class Log {
         self::writeLog('INFO', $message, $context);
     }
 
+    /**
+     * Log a debug message.
+     *
+     * @param string $message
+     * @param mixed|null $context
+     * @return void
+     */
     public static function debug(string $message, mixed $context = null): void {
         self::writeLog('DEBUG', $message, $context);
     }
 
+    /**
+     * Log an error message.
+     *
+     * @param string $message
+     * @param mixed|null $context
+     * @return void
+     */
     public static function error(string $message, mixed $context = null): void {
         self::writeLog('ERROR', $message, $context);
     }
 
+    /**
+     * Log a warning message.
+     *
+     * @param string $message
+     * @param mixed|null $context
+     * @return void
+     */
     public static function warning(string $message, mixed $context = null): void {
         self::writeLog('WARNING', $message, $context);
     }
 
+    /**
+     * Log a critical message.
+     *
+     * @param string $message
+     * @param mixed|null $context
+     * @return void
+     */
     public static function critical(string $message, mixed $context = null): void {
         self::writeLog('CRITICAL', $message, $context);
     }
+    /**
+     * Read the log contents.
+     *
+     * @return string|null
+     */
     public static function read() {
         $path = self::getLogPath();
 
@@ -63,6 +85,12 @@ class Log {
         return $result;
     }
 
+    /**
+     * Get the log file path for the specified channel.
+     *
+     * @param string|null $channel
+     * @return string|null
+     */
     public static function getLogPath(?string $channel = null) {
         // @codeCoverageIgnoreStart
         $root = Logger::getFacadeRoot();
@@ -86,7 +114,14 @@ class Log {
         // @codeCoverageIgnoreEnd
     }
 
-    // 2. Centralized Writer and Tracer
+    /**
+     * Write a log entry with the specified level, message, and context.
+     *
+     * @param string $level
+     * @param string $message
+     * @param mixed|null $context
+     * @return void
+     */
     private static function writeLog(string $level, string $message, mixed $context = null): void {
 
         try {

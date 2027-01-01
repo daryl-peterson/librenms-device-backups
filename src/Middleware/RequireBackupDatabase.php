@@ -9,12 +9,18 @@ use DRP\DeviceBackups\PluginSettings;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
+/**
+ * Middleware to require a ready backup database for plugin actions.
+ *
+ * @since 0.0.1
+ */
 final class RequireBackupDatabase {
     public function handle(Request $request, Closure $next): Response {
         abort_unless(Helper::isAdmin(), 403, 'Unauthorized action.');
         $settings = new PluginSettings();
         abort_unless($settings->plugin?->plugin_active, 404);
 
+        // Check if the backup database is ready. If not, handle accordingly.
         if (!PluginDb::isReady($settings->all())) {
             if ($request->expectsJson()) {
                 return response()->json(['message' => PluginDb::SETUP_REQUIRED], 503);

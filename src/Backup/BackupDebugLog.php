@@ -2,6 +2,17 @@
 
 namespace DRP\DeviceBackups\Backup;
 
+/**
+ * Debug logging utility for device backup operations.
+ *
+ * @package     device-backups
+ * @author      Daryl Peterson <@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ *
+ */
 final class BackupDebugLog {
     public const SETTINGS_KEY = 'backup_debug';
     private const MAX_BYTES = 262144;
@@ -9,6 +20,14 @@ final class BackupDebugLog {
     private array $steps = [];
     private int $started;
 
+    /**
+     * Initialize the debug log for a backup operation.
+     *
+     * @param int|null $runId The ID of the backup run.
+     * @param int $deviceId The ID of the device being backed up.
+     * @param string $operation The type of operation (default: 'backup').
+     * @param int|null $port The port associated with the operation, if any.
+     */
     public function __construct(
         private ?int $runId,
         private int $deviceId,
@@ -18,6 +37,13 @@ final class BackupDebugLog {
         $this->started = hrtime(true);
     }
 
+    /**
+     * Record a step in the backup operation.
+     *
+     * @param string $stage The stage of the operation.
+     * @param string|null $reason The reason for the step, if any.
+     * @return void
+     */
     public function step(string $stage, ?string $reason = null): void {
         $this->steps[] = [
             'stage' => $stage,
@@ -25,6 +51,13 @@ final class BackupDebugLog {
         ] + ($reason === null ? [] : ['reason' => $reason]);
     }
 
+    /**
+     * Write the debug log to the storage.
+     *
+     * @param string|null $profile The profile associated with the operation.
+     * @param string $status The status of the operation.
+     * @return void
+     */
     public function write(?string $profile, string $status): void {
         $line = json_encode([
             'time_utc' => gmdate('c'),
@@ -60,6 +93,11 @@ final class BackupDebugLog {
         }
     }
 
+    /**
+     * Read the debug log from the storage.
+     *
+     * @return string The contents of the debug log.
+     */
     public static function read(): string {
         $file = @fopen(self::path(), 'rb');
         if ($file === false) {
@@ -72,6 +110,11 @@ final class BackupDebugLog {
         }
     }
 
+    /**
+     * Get the path to the debug log file.
+     *
+     * @return string The path to the debug log file.
+     */
     private static function path(): string {
         return storage_path('app/private/device-backups/debug.log');
     }

@@ -5,10 +5,32 @@ namespace DRP\DeviceBackups\Backup;
 use PharData;
 use phpseclib4\Net\SSH2;
 
+/**
+ * Collect server archives over SSH.
+ *
+ * @package     librenms-device-backups
+ * @author      Daryl Peterson <daryl.peterson@gmail.com>
+ * @copyright   Copyright (c) 2026, Daryl Peterson
+ * @license     https://opensource.org MIT License
+ * @link        https://github.com/daryl-peterson/
+ * @since       0.0.1
+ */
 final class ServerArchiveCollector {
     private const EXPORT_LIMIT = 64 * 1024 ** 2;
     private const TAR_LIMIT = 256 * 1024 ** 2;
 
+    /**
+     * Capture a server archive over SSH and store it at the specified path.
+     *
+     * @param SSH2 $ssh The SSH connection to the server.
+     * @param string $profile The backup profile to use.
+     * @param array $settings The backup settings, including paths and legacy_tar flag.
+     * @param string $path The local path to store the captured archive.
+     *
+     * @throws BackupFailure If the archive cannot be captured or validated.
+     *
+     * @since 0.0.1
+     */
     public static function capture(SSH2 $ssh, string $profile, #[\SensitiveParameter] array $settings, string $path): void {
         $paths = $settings['paths'] ?? [];
         if ($profile === 'server' && $paths === []) {
@@ -83,6 +105,14 @@ final class ServerArchiveCollector {
         return '/bin/sh -c ' . self::shellArgument($script);
     }
 
+    /**
+     * Escape a string for safe use as a shell argument.
+     *
+     * @param string $value The value to escape.
+     * @return string The escaped shell argument.
+     *
+     * @since 0.0.1
+     */
     private static function shellArgument(string $value): string {
         return "'" . str_replace("'", "'\\''", $value) . "'";
     }

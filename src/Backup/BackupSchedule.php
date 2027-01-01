@@ -29,7 +29,16 @@ final readonly class BackupSchedule {
         0 => 'Sunday',
     ];
 
-    /** @param list<int> $days */
+    /**
+     * BackupSchedule constructor.
+     *
+     * @param bool $enabled
+     * @param list<int> $days
+     * @param string $time
+     * @param string $timezone
+     * @param int $graceMinutes
+     * @param int $queueMinutes
+     */
     public function __construct(
         public bool $enabled,
         public array $days,
@@ -54,11 +63,23 @@ final readonly class BackupSchedule {
             return new self((bool) config('device-backups.scheduled'), [5], '18:00', 'America/Chicago');
         }
 
-        return new self($schedule['enabled'], $schedule['days'], $schedule['time'], $schedule['timezone'],
-            (int) ($schedule['grace_minutes'] ?? 60), (int) ($schedule['queue_minutes'] ?? 15));
+        return new self(
+            $schedule['enabled'],
+            $schedule['days'],
+            $schedule['time'],
+            $schedule['timezone'],
+            (int) ($schedule['grace_minutes'] ?? 60),
+            (int) ($schedule['queue_minutes'] ?? 15)
+        );
     }
 
-    /** Most recent scheduled start whose grace period has elapsed, in UTC. */
+    /**
+     * Most recent scheduled start whose grace period has elapsed, in UTC.
+     *
+     * @return CarbonImmutable|null
+     *
+     * @since 0.0.1
+     */
     public function dueSince(): ?CarbonImmutable {
         if (!$this->enabled) {
             return null;
