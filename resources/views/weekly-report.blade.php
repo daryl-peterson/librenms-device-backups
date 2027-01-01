@@ -30,7 +30,7 @@
                 @endforeach
             </p>
             <div class="table-responsive">
-                <table class="table table-striped">
+                <table class="table backup-list table-striped">
                     <thead>
                         <tr><th scope="col">Device</th><th scope="col">Profile</th><th scope="col">Previous capture</th>
                             <th scope="col">Latest capture</th><th scope="col">Result</th></tr>
@@ -38,11 +38,11 @@
                     <tbody>
                         @forelse ($rows as $id => $row)
                             <tr>
-                                <td><a href="{{ route($reportRoute, $query + ['device' => $id]) }}">{{ $row['hostname'] }}</a></td>
-                                <td>{{ $row['latest']->profile ?? '—' }}</td>
-                                <td>{{ $backupDate($row['previous']) }}</td>
-                                <td>{{ $backupDate($row['latest']) }}</td>
-                                <td>{{ $labels[$row['status']] }}</td>
+                                <td data-label="Device"><a href="{{ route($reportRoute, $query + ['device' => $id]) }}">{{ $row['hostname'] }}</a></td>
+                                <td data-label="Profile">{{ $row['latest']->profile ?? '—' }}</td>
+                                <td data-label="Previous capture">{{ $backupDate($row['previous']) }}</td>
+                                <td data-label="Latest capture">{{ $backupDate($row['latest']) }}</td>
+                                <td data-label="Result">{{ $labels[$row['status']] }}</td>
                             </tr>
                         @empty
                             <tr><td colspan="5">{{ $counts ? 'No devices with changes to review.' : 'No successful captures in this week.' }}</td></tr>
@@ -56,15 +56,15 @@
                 <button type="button" class="btn btn-default btn-sm" onclick="window.print()">Print Comparison</button>
             </p>
             <h4>{{ $selected['hostname'] }} <small>{{ $selected['latest']->profile ?? '—' }}</small></h4>
-            <table class="table table-bordered">
+            <table class="table backup-list table-bordered">
                 <thead><tr><th scope="col">Previous capture</th><th scope="col">Latest capture</th></tr></thead>
                 <tbody>
                     <tr>
-                        <td>
+                        <td data-label="Previous capture">
                             {{ $backupDate($selected['previous']) }}
                             @if ($selected['previous']) · Backup #{{ $selected['previous']->id }} @endif
                         </td>
-                        <td>{{ $backupDate($selected['latest']) }} · Backup #{{ $selected['latest']->id }}</td>
+                        <td data-label="Latest capture">{{ $backupDate($selected['latest']) }} · Backup #{{ $selected['latest']->id }}</td>
                     </tr>
                 </tbody>
             </table>

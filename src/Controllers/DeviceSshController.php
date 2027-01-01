@@ -26,6 +26,7 @@ use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
+use DRP\DeviceBackups\Backup\WebExport;
 use DRP\DeviceBackups\Middleware\RequireBackupDatabase;
 use DRP\DeviceBackups\PluginData;
 use DRP\DeviceBackups\TraitValidateAdmin;
@@ -103,8 +104,13 @@ final class DeviceSshController extends Controller {
             'enrolled' => $enrolled,
             'unreadable' => $enrolled && $settings === [],
             'profile' => $settings['profile'] ?? Target::profile($device),
+            'webProfile' => isset(WebExport::MEMBERS[$settings['profile'] ?? Target::profile($device) ?? '']),
+            'webUser' => $settings['web_user'] ?? '',
+            'webPort' => isset($settings['web_user']) ? $settings['port'] : 443,
+            'exportPath' => $settings['export_path'] ?? '',
+            'httpDigest' => $settings['http_digest'] ?? false,
             'user' => $settings['user'] ?? '',
-            'port' => $web600 ? 22 : ($settings['port'] ?? 22),
+            'port' => ($web600 || isset($settings['web_user'])) ? 22 : ($settings['port'] ?? 22),
             'web600' => $web600,
             'modbusPort' => $web600 ? ($settings['port'] ?? Web600Collector::DEFAULT_PORT) : Web600Collector::DEFAULT_PORT,
             'byteOrder' => $settings['byte_order'] ?? 'modbus',
@@ -140,6 +146,29 @@ final class DeviceSshController extends Controller {
         $fields = ['profile', 'ssh_user', 'ssh_port', 'fingerprint', 'prompt_name', 'clear_enable'];
 
         $profile = $request->input('profile');
+        if (is_string($profile) && isset(WebExport::MEMBERS[$profile])) {
+            $input = $request->only('web_user', 'web_port', 'export_path', 'http_digest');
+            $settings = [
+                'profile' => $profile, 'port' => $request->input('web_port'),
+                'web_user' => $request->input('web_user'), 'http_digest' => $request->boolean('http_digest'),
+                'export_path' => $profile === 'pmp450' ? $request->input('export_path') : '/backup.swb',
+            ];
+            // Require new credentials if the endpoint or transport changes.
+            $reuse = isset($saved['web_password']) && $settings === array_intersect_key($saved, $settings);
+            $settings['web_password'] = $request->filled('web_password') ? $request->input('web_password')
+                : ($reuse ? $saved['web_password'] : null);
+            try {
+                WebExport::validate($settings);
+                $updated = Target::save($device, $settings);
+            } catch (BackupFailure $e) {
+                return $redirect->withErrors(['web_user' => $e->getMessage()])
+                    ->withInput(['profile' => $profile] + array_filter($input, 'is_scalar'));
+            } catch (QueryException) {
+                $updated = false;
+            }
+            return $updated ? $redirect->with('success', 'Web export settings saved. Test the saved export before scheduling backups.')
+                : $redirect->with('error', 'Could not save web export settings.');
+        }
         if ($profile === Web600Collector::PROFILE) {
             $input = $request->only('modbus_port', 'byte_order');
             $validator = Validator::make($input, [
@@ -248,6 +277,14 @@ final class DeviceSshController extends Controller {
             return $redirect->with('error', 'Save valid backup settings before testing.');
         }
 
+        if (isset(WebExport::MEMBERS[$settings['profile'] ?? ''])) {
+            try {
+                WebExport::capture($device->hostname, $settings);
+                return $redirect->with('success', 'Web export downloaded and validated.');
+            } catch (BackupFailure $e) {
+                return $redirect->with('error', $e->getMessage());
+            }
+        }
         if (($settings['profile'] ?? null) === Web600Collector::PROFILE) {
             try {
                 Web600Collector::run($device, $settings);

@@ -193,6 +193,28 @@ final class CollectorTest extends TemporaryFilesTestCase {
         ], ["cmdline\n", "$generate\n", "$probe\n", "$download\n"]);
     }
 
+    public function testEpmpCapturesJsonWithoutCommandOrPrompt(): void {
+        $text = '{"device_props":{"systemConfigName":"fixture"}}';
+        $ssh = $this->shell(["Cambium ePMP> ", "config show json\r\n$text\r\nePMP> "], ["config show json\n"]);
+        $path = $this->path('epmp.json');
+        Collector::capture($ssh, '', ['profile' => 'epmp'], $path);
+        self::assertSame($text, file_get_contents($path));
+    }
+
+    public function testEpmpRejectsPartialJson(): void {
+        $ssh = $this->shell(['ePMP#', "config show json\n{\n ePMP#"], ["config show json\n"]);
+        $this->expectException(BackupFailure::class);
+        Collector::capture($ssh, '', ['profile' => 'epmp'], $this->path('epmp.json'));
+    }
+
+    public function testUniFiCopiesTheNativeBinaryExport(): void {
+        $text = str_repeat("\x01\x00\xfe", 200);
+        $ssh = $this->exec(self::stringContains('/var/lib/unifi/backup/autobackup'), $text);
+        $path = $this->path('network.unf');
+        Collector::capture($ssh, '', ['profile' => 'unifi'], $path);
+        self::assertSame($text, file_get_contents($path));
+    }
+
     #[DataProvider('configurationFiles')]
     public function testReadsTheExpectedConfigFileWithoutChangingItsContents(
         string $profile,
@@ -209,6 +231,10 @@ final class CollectorTest extends TemporaryFilesTestCase {
 
     public static function configurationFiles(): array {
         return [
+            'OPNsense' => ['opnsense', 'cat /conf/config.xml', '<opnsense><system><hostname>gateway</hostname></system></opnsense>'],
+            'LTU' => ['ltu', 'cat /tmp/system.cfg', "system.hostname=radio\nwireless.1.status=enabled\n"],
+            'airFiber 60' => ['airfiber60', 'cat /tmp/system.cfg', "radio.1.mode=ap\nnetconf.1.devname=eth0\n"],
+            'cnWave' => ['cnwave', 'cat /data/cfg/node_config.json', '{"envParams":{"NODE_NAME":"fixture"}}'],
             'EdgeRouter' => ['edgeos', 'cat /config/config.boot', "system {\n    host-name fixture\n}\n"],
             'pfSense' => ['pfsense', 'cat /conf/config.xml', "<?xml version=\"1.0\"?>\n<pfsense>\n<system><hostname>fixture</hostname></system>\n</pfsense>\n"],
             'airOS' => ['airos', 'cat /tmp/system.cfg', "system.hostname=radio\nnetconf.1.devname=eth0\n"],

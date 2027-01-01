@@ -17,6 +17,7 @@ use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\SshFailure;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
+use DRP\DeviceBackups\Backup\WebExport;
 use DRP\DeviceBackups\Backup\ChangeAlerts;
 use DRP\DeviceBackups\Backup\WeeklyBackupReport;
 use DRP\DeviceBackups\PluginData;
@@ -296,6 +297,11 @@ final class RunBackups extends Command {
 
     private function deviceSettings(Device $device): array {
         $settings = Target::get($device);
+        if (isset(WebExport::MEMBERS[$settings['profile'] ?? ''])) {
+            WebExport::validate($settings);
+            SshConnection::host($device->hostname);
+            return $settings;
+        }
         if (($settings['profile'] ?? null) === Web600Collector::PROFILE) {
             Web600Collector::validate($settings);
             SshConnection::host($device->hostname);
@@ -326,7 +332,12 @@ final class RunBackups extends Command {
             $debug?->step('load device enrollment');
             $settings = $this->deviceSettings($device);
             $result['profile'] = $settings['profile'];
-            if ($settings['profile'] === Web600Collector::PROFILE) {
+            if (isset(WebExport::MEMBERS[$settings['profile']])) {
+                $member = WebExport::MEMBERS[$settings['profile']];
+                $staged[$member] = "$run/.$id-$member";
+                $debug?->step('download device configuration');
+                WebExport::capture($device->hostname, $settings, $staged[$member]);
+            } elseif ($settings['profile'] === Web600Collector::PROFILE) {
                 $member = Web600Collector::CONFIGURATION;
                 $staged[$member] = "$run/.$id-$member";
                 $debug?->step('read WEB600 configuration over Modbus TCP');

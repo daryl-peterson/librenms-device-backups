@@ -25,6 +25,54 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
 final class BackupAttemptsTest extends PluginTestCase {
+    public function testCoverageFiltersAndFailedRunRetries(): void {
+        app('view')->share('errors', new ViewErrorBag());
+        $this->registerViewFixtures();
+        $store = new BackupStore();
+        $requests = new ManualBackupRequests();
+        $controller = new BackupController();
+        $run = $store->start();
+        foreach (['first', 'second', 'disabled', 'ok', 'new', 'unenrolled'] as $name) {
+            $device = $this->device(['hostname' => "$name.example.test", 'disabled' => $name === 'disabled']);
+            $ids[$name] = $device->getKey();
+            if ($name === 'unenrolled') {
+                continue;
+            }
+            self::assertTrue(Target::save($device, $this->enrollment()));
+            if ($name === 'new') {
+                continue;
+            }
+            $data = ['run_id' => $run, 'device_id' => $device->getKey(), 'hostname' => $device->hostname];
+            $store->record($data + ['profile' => 'ios', 'status' => $name === 'ok' ? 'unchanged' : 'failed']);
+            if ($name === 'first') {
+                $store->record($data + ['profile' => 'upload', 'status' => 'success']);
+            }
+        }
+        $controller->retry($requests, $run);
+        self::assertNull($requests->pending($ids['first']));
+        $store->finish($run, true, 'sent');
+        $html = $this->backupStatus(['run' => $run])->render();
+        self::assertStringContainsString('Retry all failed devices in run', $html);
+        self::assertStringContainsString('Retry backup for first.example.test', $html);
+        self::assertStringContainsString('1 of 5 enabled devices', $html);
+        foreach (['failed' => ['first', 'second'], 'covered' => ['ok'], 'disabled' => ['disabled'],
+            'unenrolled' => ['unenrolled'], 'never' => ['new'], 'failed&search=first' => ['first']] as $filter => $names) {
+            $view = $controller->devices($this->request('/?filter=' . $filter), $requests);
+            self::assertSame(array_map(fn($name) => $ids[$name], $names), $view->getData()['devices']->getCollection()->modelKeys());
+        }
+        $controller->retry($requests, $run, $ids['ok']);
+        self::assertNull($requests->pending($ids['ok']));
+        $controller->retry($requests, $run, $ids['first']);
+        self::assertNotNull($requests->pending($ids['first']));
+        self::assertNull($requests->pending($ids['second']));
+        $controller->retry($requests, $run);
+        $controller->retry($requests, $run);
+        self::assertNotNull($requests->pending($ids['second']));
+        self::assertNull($requests->pending($ids['disabled']));
+        self::assertSame(2, DB::table('device_backup_runs')->where('status', 'queued')->count());
+        self::assertSame('failed', $store->findRun($run)->status);
+    }
+
     public function testScheduleSavesWarningSettingsWhilePaused(): void {
         $this->enableLayoutRendering();
         $controller = new BackupScheduleController();

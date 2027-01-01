@@ -1,16 +1,5 @@
 <?php
 
-/**
- * LibreNMS menu hook for the DeviceBackups plugin.
- *
- * @package     librenms-device-backups
- * @author      Daryl Peterson <@gmail.com>
- * @copyright   Copyright (c) 2026, Daryl Peterson
- * @license     https://opensource.org MIT License
- * @link        https://github.com/daryl-peterson/
- * @since       0.0.1
- */
-
 namespace DRP\DeviceBackups\Hooks;
 
 use App\Models\User;

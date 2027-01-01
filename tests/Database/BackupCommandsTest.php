@@ -143,6 +143,18 @@ final class BackupCommandsTest extends PluginTestCase {
         ], Target::get($device)['server_paths']);
     }
 
+    public function testWebProfilesPassPreflightWithoutAnSshKey(): void {
+        foreach (['swos', 'pmp450'] as $profile) {
+            $device = $this->device(['hostname' => "$profile.example.test"]);
+            self::assertTrue(Target::save($device, [
+                'profile' => $profile, 'port' => 443, 'web_user' => 'backup', 'web_password' => 'fixture',
+                'export_path' => '/radio.cfg', 'http_digest' => false,
+            ]));
+            $this->assertCommand(RunBackups::class, ['device' => $device->getKey(), '--check' => true],
+                Command::SUCCESS, '1 device(s) enrolled');
+        }
+    }
+
     public function testWeb600CanEnrollWithoutSshAndPassLocalBackupCheck(): void {
         $device = $this->device(['os' => Web600Collector::PROFILE, 'hostname' => 'web600.example.test']);
         $input = ['device' => (string) $device->getKey()];

@@ -56,6 +56,8 @@ Route::middleware(['web', 'auth', 'can:plugin.admin'])->group(function () use ($
  */
 Route::middleware(['web', 'auth'])->prefix("plugin/$plugin/backups")->name("$plugin.backups.")->group(function (): void {
     Route::get('/', [BackupController::class, 'status'])->name('status');
+    Route::post('/runs/{run}/retry/{deviceId?}', [BackupController::class, 'retry'])
+        ->whereNumber(['run', 'deviceId'])->name('retry');
     Route::get('/devices', [BackupController::class, 'devices'])->name('devices');
     Route::post('/storage/verify', [BackupController::class, 'verifyAll'])->name('storage.verify');
     Route::get('/storage', [BackupController::class, 'storage'])->name('storage');

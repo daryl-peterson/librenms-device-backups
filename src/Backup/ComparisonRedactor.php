@@ -62,7 +62,7 @@ final class ComparisonRedactor {
      * @since 0.0.1
      */
     public function prepare(#[\SensitiveParameter] string $text, string $profile): string {
-        if ($profile === 'pfsense') {
+        if (in_array($profile, ['pfsense', 'opnsense'], true)) {
             return $this->xml($text);
         }
 
@@ -180,7 +180,7 @@ final class ComparisonRedactor {
      */
     private function credentialName(string $name): bool {
         $name = strtolower(str_replace(['-', '_', '.'], '', $name));
-        return preg_match('/password|passwd|passphrase|secret|bindpw|sharedkey|privatekey|privkey|authkey|community/', $name)
+        return preg_match('/password|passwd|passphrase|secret|bindpw|sharedkey|privatekey|privkey|authkey|community|apikey|token|presharedkey/', $name)
             || in_array($name, ['pass', 'pwd', 'psk', 'prv', 'key', 'bcrypt', 'bcrypthash', 'sha512hash', 'md5hash'], true);
     }
 

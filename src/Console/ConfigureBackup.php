@@ -8,6 +8,7 @@ use DRP\DeviceBackups\Backup\ServerPaths;
 use DRP\DeviceBackups\Backup\SshConnection;
 use DRP\DeviceBackups\Backup\Target;
 use DRP\DeviceBackups\Backup\Web600Collector;
+use DRP\DeviceBackups\Backup\WebExport;
 use DRP\DeviceBackups\PluginDb;
 use Illuminate\Console\Command;
 
@@ -84,8 +85,30 @@ final class ConfigureBackup extends Command {
             return self::SUCCESS;
         }
         if (!$this->input->isInteractive()) {
-            $this->error('Run this command interactively to enter SSH credentials.');
+            $this->error('Run this command interactively to enter device credentials.');
             return self::FAILURE;
+        }
+
+        if (isset(WebExport::MEMBERS[$profile])) {
+            $http = $this->confirm('Use unencrypted HTTP with Digest authentication on an isolated management network?', false);
+            $settings = [
+                'profile' => $profile, 'http_digest' => $http,
+                'port' => $this->ask('Web port', $http ? '80' : '443'),
+                'export_path' => $profile === 'pmp450' ? $this->ask('Direct download path from Unit Settings, ending in .cfg') : '/backup.swb',
+                'web_user' => $this->ask('Web username'), 'web_password' => $this->secret('Web password'),
+            ];
+            try {
+                WebExport::validate($settings);
+                WebExport::capture($device->hostname, $settings);
+                if (!Target::save($device, $settings)) {
+                    throw new BackupFailure('Could not save web backup settings.');
+                }
+            } catch (BackupFailure $e) {
+                $this->error($e->getMessage());
+                return self::FAILURE;
+            }
+            $this->info("Device $id enrolled with the $profile profile.");
+            return self::SUCCESS;
         }
 
         $groups = ServerPaths::groups($profile);

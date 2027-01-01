@@ -29,6 +29,7 @@ final class ComparisonRedactorTest extends TestCase {
             'RADIUS key' => ['ios', 'radius-server host 192.0.2.10 auth-port 1812 key 7 hidden-fixture', 'radius-server host 192.0.2.10'],
             'Cisco SNMPv3' => ['nxos', 'snmp-server user monitor auth sha hidden-fixture priv aes-128 hidden-fixture', 'snmp-server user monitor'],
             'URL user info' => ['ios', 'backup url https://admin:hidden-fixture@example.test/path', 'https://admin:[redacted]@example.test/path'],
+            'OPNsense API key' => ['opnsense', '<opnsense><apikey>hidden-fixture</apikey><hostname>gateway</hostname></opnsense>', '<hostname>gateway</hostname>'],
             'pfSense multi-line CDATA' => ['pfsense', "<pfsense><bcrypt-hash><![CDATA[hidden-fixture\nsecret]]></bcrypt-hash><hostname>gateway</hostname></pfsense>", '<hostname>gateway</hostname>'],
             'pfSense attributes' => ['pfsense', '<pfsense><peer password="hidden-fixture" service="test &amp; values"/></pfsense>', 'service="test &amp; values"'],
             'pfSense named setting' => ['pfsense', '<pfsense><option name="ldap-password" value="hidden-fixture"/></pfsense>', 'name="ldap-password"'],

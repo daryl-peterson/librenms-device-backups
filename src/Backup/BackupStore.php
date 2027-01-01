@@ -581,6 +581,34 @@ final class BackupStore {
         return $this->db->table('device_backup_runs')->where('id', $id)->first();
     }
 
+    /** One latest collection per enabled, enrolled device, independent of pagination. */
+    public function coverage(): array {
+        $devices = Target::inventory('')->reorder()->select('device_id', 'disabled')
+            ->withExists(['attribs as enrolled' => fn($q) => $q->where('attrib_type', Target::ATTRIBUTE)])
+            ->toBase()->get();
+        $enabled = $devices->where('disabled', false);
+        $ids = $enabled->where('enrolled', true)->pluck('device_id')->all();
+        $latest = $this->collected($this->db->table('device_backup_results'), 'profile')
+            ->whereIntegerInRaw('device_id', $ids)->groupBy('device_id')->selectRaw('MAX(id)');
+        $states = $this->db->table('device_backup_results')->whereIn('id', $latest)->pluck('status', 'device_id');
+
+        return [
+            'total' => $devices->count(),
+            'enabled' => $enabled->count(),
+            'enrolled' => count($ids),
+            'covered' => $states->filter(fn($state) => in_array($state, ['success', 'unchanged'], true))->keys(),
+            'failed' => $states->filter(fn($state) => $state === 'failed')->keys(),
+            'never' => collect($ids)->diff($states->keys())->values(),
+        ];
+    }
+
+    public function failedDevices(int $run, ?int $deviceId): Collection {
+        return $this->collected($this->db->table('device_backup_results'), 'profile')
+            ->where('run_id', $run)->where('status', 'failed')
+            ->when($deviceId !== null, fn($query) => $query->where('device_id', $deviceId))
+            ->distinct()->pluck('device_id');
+    }
+
     /**
      * Get a summary of backup statuses for the past 7 days.
      *
@@ -764,8 +792,9 @@ final class BackupStore {
      *
      * @since 0.0.1
      */
-    public function latestAttempts(array $devices): Collection {
+    public function latestAttempts(array $devices, bool $collectionsOnly = false): Collection {
         $latest = $this->excludeProgramming($this->db->table('device_backup_results'), 'profile')
+            ->when($collectionsOnly, fn($q) => $this->collected($q, 'profile'))
             ->selectRaw('max(id) as id')
             ->whereIn('device_id', $devices)
             ->groupBy('device_id');
@@ -1075,7 +1104,7 @@ final class BackupStore {
     private function resultDetails(): Builder {
         return $this->db->table('device_backup_results as results')
             ->join('device_backup_runs as runs', 'runs.id', '=', 'results.run_id')
-            ->select('results.*', 'runs.started_at as run_started_at');
+            ->select('results.*', 'runs.started_at as run_started_at', 'runs.finished_at as run_finished_at');
     }
 
     /**

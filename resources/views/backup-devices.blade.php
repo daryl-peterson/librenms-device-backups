@@ -37,32 +37,36 @@
     @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin, 'refreshView' => 'backup-devices'])
         <div style="font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">Backups by Device</div>
         @include($plugin->name . '::layouts.flash-messages')
+        @include('device-backups::partials.coverage')
         <form method="GET" action="{{ route($plugin->name . '.backups.devices') }}" class="form-inline">
             <label for="backup-device-search">Find a Device</label>
-            <input id="backup-device-search" name="search" class="form-control" value="{{ $search }}"
+            <input id="backup-device-search" type="search" name="search" class="form-control" value="{{ $search }}"
                 placeholder="Hostname or device ID">
-            @if ($onlyOverdue)
-                <input type="hidden" name="overdue" value="1">
-                <a class="btn btn-default" href="{{ route($plugin->name . '.backups.devices') }}">Show all devices</a>
-            @elseif ($overdue->isNotEmpty())
-                <a class="btn btn-warning" href="{{ route($plugin->name . '.backups.devices', ['overdue' => 1]) }}">Overdue ({{ $overdue->count() }})</a>
+            <select name="filter" class="form-control" aria-label="Device status">
+                @foreach (['' => 'All devices', 'failed' => 'Failed', 'overdue' => 'Overdue', 'covered' => 'Covered',
+                    'never' => 'Never collected', 'enrolled' => 'Enrolled', 'unenrolled' => 'Not enrolled', 'disabled' => 'Disabled'] as $key => $label)
+                    <option value="{{ $key }}" @selected($filter === $key)>{{ $label }}</option>
+                @endforeach
+            </select>
+            <button type="submit" class="btn btn-default">Search</button>
+            @if ($filter)
+                <a class="btn btn-link" href="{{ route($plugin->name . '.backups.devices', ['search' => $search]) }}">All devices</a>
             @endif
             @if ($direction === 'desc')
                 <input type="hidden" name="direction" value="desc">
             @endif
-            <button type="submit" class="btn btn-default">Search</button>
             @if ($search !== '')
-                <a class="btn btn-link" href="{{ route($plugin->name . '.backups.devices', ['overdue' => $onlyOverdue ? 1 : null, 'direction' => $direction === 'desc' ? 'desc' : null]) }}">Clear Search</a>
+                <a class="btn btn-link" href="{{ route($plugin->name . '.backups.devices', ['filter' => $filter, 'direction' => $direction === 'desc' ? 'desc' : null]) }}">Clear Search</a>
             @endif
         </form>
 
         <div class="table-responsive">
-            <table class="table table-striped">
+            <table class="table backup-list table-striped">
                 <thead>
                     <tr>
-                        <th scope="col" aria-sort="{{ $direction === 'asc' ? 'ascending' : 'descending' }}">
+                        <th scope="col" class="backup-sort" aria-sort="{{ $direction === 'asc' ? 'ascending' : 'descending' }}">
                             <a href="{{ route($plugin->name . '.backups.devices', [
-                                'overdue' => $onlyOverdue ? 1 : null,
+                                'filter' => $filter,
                                 'search' => $search !== '' ? $search : null,
                                 'direction' => $direction === 'asc' ? 'desc' : null,
                             ]) }}">
@@ -70,7 +74,7 @@
                             </a>
                         </th>
                         <th scope="col">Enrollment</th>
-                        <th scope="col">Latest Attempt</th>
+                        <th scope="col">Latest collection</th>
                         <th scope="col">Run started</th>
                         <th scope="col">Actions</th>
                     </tr>
@@ -79,9 +83,9 @@
                     @forelse ($devices as $device)
                         @php($attempt = $attempts->get($device->getKey()))
                         <tr>
-                            <td><a href="{{ route('device.overview', ['device' => $device->getKey()]) }}">{{ $device->hostname }}</a></td>
-                            <td>{{ $device->disabled ? 'Disabled device' : ($device->backup_enrolled ? 'Enrolled' : 'Not enrolled') }}</td>
-                            <td>
+                            <td data-label="Device"><a href="{{ route('device.overview', ['device' => $device->getKey()]) }}">{{ $device->hostname }}</a></td>
+                            <td data-label="Enrollment">{{ $device->disabled ? 'Disabled device' : ($device->backup_enrolled ? 'Enrolled' : 'Not enrolled') }}</td>
+                            <td data-label="Latest collection">
                                 @include($plugin->name . '::partials.backup-status-badge', ['state' => $attempt?->status])
                                 @if ($changedAt = $lastChanges->get($device->getKey()))
                                     @php($time = \DRP\DeviceBackups\Helper::localTime($changedAt, 'Y-m-d H:i:s T'))
@@ -94,7 +98,7 @@
                                     </details>
                                 @endif
                             </td>
-                            <td>
+                            <td data-label="Run started">
                                 {{ \DRP\DeviceBackups\Helper::localTime($attempt?->run_started_at) }}
                                 @if ($overdue->has($device->getKey()))
                                     @php($lastSuccess = $overdue->get($device->getKey()))
@@ -103,7 +107,7 @@
                                     </div>
                                 @endif
                             </td>
-                            <td class="backup-device-actions">
+                            <td data-label="Actions" class="backup-device-actions">
                                 <a href="{{ route($plugin->name . '.backups.history', ['device' => $device->getKey()]) }}"
                                     class="btn btn-primary mr-3" role="button" title="Backup History" aria-label="Backup History">
                                     <i class="fa fa-eye fa-lg" aria-hidden="true"></i>
@@ -121,7 +125,7 @@
                                     'manualRequest' => $pendingRequests->get($device->getKey()),
                                     'returnQuery' => [
                                         'from' => 'devices',
-                                        'overdue' => $onlyOverdue ? 1 : null,
+                                        'filter' => $filter,
                                         'search' => $search,
                                         'page' => $devices->currentPage(),
                                         'direction' => $direction === 'desc' ? 'desc' : null,

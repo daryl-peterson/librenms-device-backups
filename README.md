@@ -4,7 +4,7 @@ Device Backups is a LibreNMS plugin for backing up network device configurations
 
 [Project site](https://daryl-peterson.github.io/librenms-device-backups/) · [Setup and usage guide](https://daryl-peterson.github.io/librenms-device-backups/guide.html)
 
-**New in v0.2.28** · [Find overdue backups and delayed queues](#overdue-backups-and-queue-warnings), see why archives were saved, and [track confirmed configuration changes](#backup-history). After upgrading, open **Settings → Run Migrations**.
+**New in v0.2.29** · [Check coverage and retry failed backups](#backup-coverage-and-retries), filter devices by status, and review changes on mobile. [Eight new backup profiles](#supported-profiles) cover Cambium, Ubiquiti, MikroTik SwOS and OPNsense.
 
 ## License & Support
 
@@ -48,7 +48,7 @@ Linked checkouts and Git working trees support checks only. Update them from the
 
 ## Configure the backup database and archive password
 
-**Upgrading to v0.2.28?** Open **Device Backups → Settings** and click **Run Migrations** before resuming backups. The latest migration adds archive reasons and configuration change detection times. Existing attempts keep their original history. The LibreNMS scheduler processes queued backups, integrity checks, and SFTP transfers.
+**Upgrading to v0.2.29?** No new database migration is required if you completed the v0.2.28 migrations. For older installations, open **Device Backups → Settings** and click **Run Migrations** before resuming backups. The new [PMP 450 and SwOS web exports](#direct-web-exports) require PHP cURL.
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
@@ -75,6 +75,8 @@ Deleting a local archive cancels its pending upload. Remote copies are retained 
 
 Open **Device Backups → SSH Status**, find the device, and click **Configure Backup** or **Edit Backup Settings**. The device overview also links to **SSH Settings**.
 
+For PMP 450 and SwOS, follow [Direct web exports](#direct-web-exports). For SSH profiles, use these steps.
+
 1. Choose a backup profile and enter the username, password, and port for the device's existing SSH account.
 2. Enter the verified SHA256 host key fingerprint. **Read Host Key** shows the fingerprint the device presents. Compare it with the device console or another trusted source before saving it.
 3. For switch profiles that require a CLI hostname, enter the name shown in the device prompt. Supply an enable password if the SSH account needs it to read the configuration. EdgeSwitch detects its CLI prompt automatically.
@@ -92,7 +94,7 @@ Each filled list creates its own tarball inside the device's encrypted ZIP. With
 
 - **Run one device.** Click **Run Backup** on the device overview, in its backup history, or on **By Device**. The LibreNMS scheduler checks queued requests each minute, including when recurring backups are paused.
 - **Run on a schedule.** Open **Device Backups → Schedule**, select the days, time, and time zone, enable scheduled backups, and click **Save Schedule**. The page shows the next run. The schedule applies to all enrolled, enabled devices.
-- **Check results.** **Status** shows backup runs, success and failure counts, and report email status. Filter backup attempts by run, status, or profile, or search their details. **By Device** shows each device's latest attempt and links to its history.
+- **Check results.** **Status** shows backup runs, success and failure counts, and report email status. Filter backup attempts by run, status, or profile, or search their details. **By Device** shows each device's latest collection and links to its history.
 - **Keep distinct backups.** Set **Backups to Keep per Device** to 30 to retain up to 30 unprotected archives per device, or 0 for no limit. An identical capture shows **No change** in **Status** and keeps the latest downloadable archive. If a device returns to an older configuration, the new copy replaces the older matching archive unless that copy is protected. Protected archives and the known-good baseline are outside the limit. Attempt history is retained. After upgrading, run migrations in **Settings** to enable change detection for new captures. Archives created before fingerprinting was introduced age out under the same retention rules.
 
 An existing `DEVICE_BACKUPS_SCHEDULED=true` setting supplies the Friday 6 p.m. America/Chicago schedule until you save a schedule in the web interface.
@@ -123,6 +125,15 @@ Open **Device Backups → Status**. The first three cards summarize attempts in 
 ![Backup schedule with days, time, time zone and next run](screenshots/backup-schedule.png)
 
 *Choose when backups run for enrolled, enabled devices.*
+
+### Backup coverage and retries
+
+**Status** and **By Device** show coverage across all enabled LibreNMS devices. A device counts as covered when it is enrolled and its latest collection succeeded or returned **No change**. Disabled devices are excluded from the percentage. Uploads and Web600 programming snapshots do not affect coverage. A covered device can still be overdue if its last collection is too old.
+
+- **Needs attention** links to devices whose latest collection failed, overdue devices and details of possible queue stalls. A device can appear in both lists.
+- On **By Device**, combine a hostname or device ID with a status filter and click **Search**. **Never collected** shows enabled, enrolled devices without a collection attempt.
+- Click **Retry** beside a failed attempt in Status or Backup History. To retry a whole run, open its failed count and click **Retry all failed devices**. This includes failures outside the current search and all pages, even if a later run succeeded.
+- Each eligible device gets a new manual run using its current settings. The original run stays unchanged. Pending, disabled, inaccessible and unenrolled devices are skipped. Refresh Status to follow the new runs.
 
 ### Overdue backups and queue warnings
 
@@ -166,6 +177,13 @@ If the scheduler reports that `device-backups:process-requests` exited with code
 | Dell, Cisco IOS/IOS XE, NX-OS, ASA, Nokia TiMOS | `dell`, `ios`, `nxos`, `asa`, `timos`                       | Running configuration as `running-config.txt`                                        |
 | Ubiquiti EdgeSwitch                             | `edgeswitch`                                                | Running configuration as `running-config.txt`                                        |
 | Ubiquiti EdgeRouter                             | `edgeos`                                                    | Saved startup configuration from `/config/config.boot`                               |
+| Cambium ePMP | `epmp` | SSH running configuration in `epmp.json` |
+| Cambium PMP 450 | `pmp450` | Direct web download of a Canopy JSON export as `pmp450.cfg` |
+| Cambium cnWave 60 GHz | `cnwave` | SSH node snapshot in `node_config.json` on compatible Terragraph nodes |
+| Ubiquiti LTU and airFiber 60 | `ltu`, `airfiber60` | SSH read of `/tmp/system.cfg` on compatible firmware |
+| UniFi Network on Linux | `unifi` | Most recent existing controller autobackup as `network.unf` |
+| MikroTik SwOS | `swos` | Direct web download of `backup.swb` |
+| OPNsense | `opnsense` | SSH read of `/conf/config.xml` with XML validation |
 | pfSense | `pfsense` | Native XML configuration from `/conf/config.xml` as `config.xml` |
 | MikroTik routers and switches running RouterOS 6 or 7 | `routeros` | Text configuration export as `routeros.rsc` |
 | Netonix WISP Switch | `netonix` | Native switch backup as `netonix.NCFG` |
@@ -181,9 +199,26 @@ For pfSense, select **pfSense** in the device's **Backup Settings** and use an S
 
 Netonix backups require an SSH account that can enter the switch's `cmdline` shell and run `config_backup`. Extract `netonix.NCFG` from the encrypted ZIP and select it in the switch's **Utilities → Restore** page. The native file can contain credentials. Older plugin captures that contain only `config.json` remain available in backup history. [Netonix native backup format](https://forum.netonix.com/viewtopic.php?f=17&t=1319)
 
-For MikroTik devices, enable SSH and use an account with SSH and configuration read access. The RouterOS profile uses a text export with RouterOS sensitive fields hidden. Keep separate copies of credentials, certificates, and other data the text export omits. SwOS has its own web backup workflow. [RouterOS export and import](https://manual.mikrotik.com/docs/getting-started/configuration-management/) · [SwOS backup](https://help.mikrotik.com/docs/spaces/SWOS/pages/139526193/GPEN21%20series%20Manual)
+For MikroTik RouterOS devices, enable SSH and use an account with SSH and configuration read access. The RouterOS profile uses a text export with RouterOS sensitive fields hidden. Keep separate copies of credentials, certificates, and other data the text export omits. SwOS has its own web backup workflow. [RouterOS export and import](https://manual.mikrotik.com/docs/getting-started/configuration-management/) · [SwOS backup](https://help.mikrotik.com/docs/spaces/SWOS/pages/139526193/GPEN21%20series%20Manual)
 
-Classic airFiber support covers the `AF…#` SSH prompt. UniFi controller backups, airFiber 60, LTU, Telnet, and the deployment-specific SMx export are outside the current profiles. [EdgeRouter configuration files](https://help.uisp.com/hc/en-us/articles/22591188157079-EdgeRouter-Archiving-and-Managing-the-Configuration-Files) · [EdgeSwitch CLI reference](https://dl.ui.com/guides/edgemax/EdgeSwitch_CLI_Command_Reference_UG.pdf) · [airOS and airFiber collectors](https://github.com/ytti/oxidized/tree/master/lib/oxidized/model) · [UniFi backups](https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi)
+Classic airFiber support covers the `AF…#` SSH prompt. The LTU and airFiber 60 profiles require SSH command execution and a readable airOS-style configuration. Telnet and SMx exports remain unsupported. [EdgeRouter configuration files](https://help.uisp.com/hc/en-us/articles/22591188157079-EdgeRouter-Archiving-and-Managing-the-Configuration-Files) · [EdgeSwitch CLI reference](https://dl.ui.com/guides/edgemax/EdgeSwitch_CLI_Command_Reference_UG.pdf) · [airOS and airFiber collectors](https://github.com/ytti/oxidized/tree/master/lib/oxidized/model) · [UniFi backups](https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi)
+
+### Direct web exports
+
+Choose **PMP 450** or **SwOS** in **Backup Settings**. These profiles require PHP cURL. Enter the radio or switch web credentials and port. HTTPS uses the LibreNMS server’s trusted certificates and Basic or Digest authentication. For HTTP-only devices, explicitly select HTTP Digest and use an isolated management network. The configuration crosses that network unencrypted. Redirects, browser login forms and session cookies are unsupported.
+
+- **PMP 450** · Open **Configuration → Unit Settings** on the radio and copy the download link’s path, beginning with `/` and ending in `.cfg`. The plugin uses the inventory hostname. It expects JSON with `userParameters` and `configFileParameters`. If your firmware needs an interactive login or a dynamic URL, use **Upload Backup** in the device’s history for the exported file. [Cambium configuration guide](https://www.cambiumnetworks.com/wp-content/uploads/PMP-450-Series-Configuration-Guide-System-Release-22.0.pdf#page=312)
+- **SwOS** · The plugin requests [the switch backup endpoint](https://forum.mikrotik.com/t/swos-auto-backup/124302) at `/backup.swb`. It expects a text export with SwOS `.b` sections.
+
+Save and click **Test Saved Web Export**. This checks a download without saving an archive. Use **Run Backup** to save a copy. Re-enter the password when changing the endpoint or transport. The SSH Status columns only describe SSH checks.
+
+### Radio and controller compatibility
+
+- **ePMP** · The [ePMP CLI](https://www.cambiumnetworks.com/wp-content/uploads/2019/01/ePMP-CLI-User-Guide_pmp-0887_001v009.pdf#page=5) must support `config show json` in an interactive SSH shell. The plugin expects a nonempty `device_props` object.
+- **cnWave** · Requires SSH command access to [the Terragraph node configuration](https://terragraph.com/docs/developer/Configuration_Management) at `/data/cfg/node_config.json` with `envParams`. This snapshot excludes controller topology and network-wide overrides.
+- **UniFi Network** · Select the profile manually on the Linux controller host. Enable [Network autobackups](https://help.ui.com/hc/en-us/articles/360008976393-Backups-and-Migration-in-UniFi) first. The SSH account must be able to read `/var/lib/unifi/backup/autobackup/*.unf`. The newest file must be at least two minutes old, less than eight days old and at most 128 MiB. This copies an existing backup. It cannot trigger a new controller backup or back up individual adopted access points.
+
+These new profiles have been tested with fixtures. Run a manual backup and verify a restore on a test device before relying on a specific firmware version. The JSON, SwOS and UniFi exports use content fingerprints without browser text comparisons.
 
 ## Weekly configuration reports
 
@@ -197,7 +232,7 @@ Scheduled report emails include a seven-day summary and a link to the authentica
 
 ## Backup history
 
-On **By Device**, hover over the clock beside **Latest Attempt** or click or tap it to reveal the last confirmed configuration change in your local time. The clock appears only after a text comparison detects a change. **Backup History** shows the same time above the actions, or a dash when no change has been confirmed.
+On **By Device**, hover over the clock beside **Latest collection** or click or tap it to reveal the last confirmed configuration change in your local time. The clock appears only after a text comparison detects a change. **Backup History** shows the same time above the actions, or a dash when no change has been confirmed.
 
 This is when the plugin detected a change during collection. The device may have been edited earlier. Tracking starts after migration and works with email alerts disabled. First captures, manual uploads, integrity replacements, failed comparisons and **No change** attempts leave the time alone. Removing an archive does not erase the detection time from attempt history.
 
@@ -220,6 +255,8 @@ Open **Device Backups → By Device → Backup History**. In the **Archive** col
 In **Backup History**, select **From** and **To** to compare any two retained text backups of the same profile, including older pages. The selector defaults to the known-good baseline when available and the newest other copy. Click **Compare selected** to see the changes from the first selection to the second. Binary programming files cannot be compared.
 
 ### Reading a comparison
+
+On phones, each replacement stacks the removed line above the added line. Tap **Changes only** to hide unchanged context. Long commands wrap even in **Full unified diff**. A wrapped command keeps one line number.
 
 Backup History and Weekly Report use the same side-by-side view. **From** appears on the left and **To** on the right. The counters show how many lines were added and removed. For example, replacing one command counts as one removal and one addition.
 

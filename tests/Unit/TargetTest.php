@@ -37,17 +37,23 @@ final class TargetTest extends TestCase {
 
     public static function detectedDevices(): array {
         return [
+            'ePMP' => [new DeviceFixture(['os' => 'epmp']), 'epmp'],
+            '450i' => [new DeviceFixture(['os' => 'pmp', 'hardware' => 'PMP 450i']), 'pmp450'],
+            'Legacy Canopy' => [new DeviceFixture(['os' => 'pmp']), null],
+            'LTU' => [new DeviceFixture(['os' => 'airos-af-ltu']), 'ltu'],
+            'cnWave' => [new DeviceFixture(['os' => 'cnwave60']), 'cnwave'],
+            'OPNsense' => [new DeviceFixture(['os' => 'opnsense']), 'opnsense'],
             'Cisco IOS XE' => [new DeviceFixture(['os' => 'iosxe']), 'ios'],
             'Dell PowerConnect' => [new DeviceFixture(['os' => 'powerconnect']), 'dell'],
             'EdgeRouter' => [new DeviceFixture(['os' => 'edgeos']), 'edgeos'],
             'pfSense' => [new DeviceFixture(['os' => 'pfsense']), 'pfsense'],
             'MikroTik RouterOS' => [new DeviceFixture(['os' => 'routeros']), 'routeros'],
             'Netonix WISP Switch' => [new DeviceFixture(['os' => 'netonix']), 'netonix'],
-            'MikroTik SwOS' => [new DeviceFixture(['os' => 'swos']), null],
+            'MikroTik SwOS' => [new DeviceFixture(['os' => 'swos']), 'swos'],
             'EdgeSwitch' => [new DeviceFixture(['os' => 'edgeswitch', 'hardware' => 'ES-24-250W']), 'edgeswitch'],
             'airOS' => [new DeviceFixture(['os' => 'airos']), 'airos'],
             'classic airFiber' => [new DeviceFixture(['os' => 'airos-af']), 'airfiber'],
-            'airFiber 60' => [new DeviceFixture(['os' => 'airos-af60']), null],
+            'airFiber 60' => [new DeviceFixture(['os' => 'airos-af60']), 'airfiber60'],
             'UniFi reported as EdgeSwitch' => [new DeviceFixture(['os' => 'edgeswitch', 'sysDescr' => 'USW-48']), null],
             'Linux needs an explicit server profile' => [new DeviceFixture(['os' => 'linux']), null],
         ];

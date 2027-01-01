@@ -67,7 +67,7 @@
             @endif
         </form>
         <div class="table-responsive">
-            <table class="table table-striped">
+            <table class="table backup-list table-striped">
                 <thead>
                     <tr>
                         <th scope="col">Device</th>
@@ -83,18 +83,18 @@
                     @forelse ($devices as $row)
                         @php $share = 100 * $row->bytes / $bytes; @endphp
                         <tr>
-                            <td><a href="{{ route('device-backups.backups.history', ['device' => $row->device_id]) }}">{{ $row->hostname }} (#{{ $row->device_id }})</a></td>
-                            <td>{{ number_format($row->archives) }}</td>
-                            <td title="{{ number_format($row->bytes) }} bytes">{{ $size($row->bytes) }}</td>
-                            <td>
+                            <td data-label="Device"><a href="{{ route('device-backups.backups.history', ['device' => $row->device_id]) }}">{{ $row->hostname }} (#{{ $row->device_id }})</a></td>
+                            <td data-label="Archives">{{ number_format($row->archives) }}</td>
+                            <td data-label="Stored" title="{{ number_format($row->bytes) }} bytes">{{ $size($row->bytes) }}</td>
+                            <td data-label="Share of total">
                                 {{ number_format($share, 1) }}%
                                 <div class="progress" aria-hidden="true" style="height: 6px; margin-bottom: 0">
                                     <div class="progress-bar" style="width: {{ $share }}%"></div>
                                 </div>
                             </td>
-                            <td>{{ $size($row->protected_bytes) }} ({{ $row->protected_count }})</td>
-                            <td>{{ $row->baselines ? 'Yes' : '—' }}</td>
-                            <td>
+                            <td data-label="Protected">{{ $size($row->protected_bytes) }} ({{ $row->protected_count }})</td>
+                            <td data-label="Baseline">{{ $row->baselines ? 'Yes' : '—' }}</td>
+                            <td data-label="Integrity">
                                 @if ($row->failed_count)
                                     <strong class="text-danger">{{ $row->failed_count }} failed</strong> ·
                                 @endif

@@ -21,6 +21,7 @@
         .backup-diff:has(#diff-stack:checked) .diff-context > :first-child,
         .backup-diff:has(#diff-stack:checked) .diff-empty { display: none; }
         .backup-diff:has(#diff-stack:checked) .diff-heading { display: flex; flex-wrap: wrap; }
+        .backup-diff pre { white-space: pre-wrap; overflow-wrap: anywhere; }
         .backup-diff summary { cursor: pointer; }
         @media print {
             .backup-diff .diff-tools label, .backup-diff details:not([open]) { display: none; }
@@ -30,9 +31,15 @@
             .backup-diff .diff-added, .backup-diff .diff-removed { print-color-adjust: exact; }
         }
         @media screen and (max-width: 767px) {
+            .backup-diff .diff-tools { gap: 6px; }
+            .backup-diff .diff-tools label { display: flex; align-items: center; gap: 8px; min-height: 44px; width: 100%; }
+            .backup-diff .diff-tools input { margin: 0; width: 18px; height: 18px; }
+            .backup-diff .diff-tools .stack-option { display: none; }
+            .backup-diff .diff-line { padding: 5px 4px; grid-template-columns: 5ch 2ch minmax(0, 1fr); font-size: 13px; }
+            .backup-diff summary { padding: 12px 0; }
             .backup-diff .diff-row { grid-template-columns: minmax(0, 1fr); }
             .backup-diff .diff-row > :first-child { border-right: 0; }
-            .backup-diff .diff-context > :first-child, .backup-diff .diff-empty, .backup-diff .stack-option { display: none; }
+            .backup-diff .diff-context > :first-child, .backup-diff .diff-empty { display: none; }
             .backup-diff .diff-heading { display: flex; flex-wrap: wrap; }
         }
     </style>

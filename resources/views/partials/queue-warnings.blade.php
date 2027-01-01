@@ -1,5 +1,5 @@
 @if ($queueWarnings)
-    <div class="alert alert-warning" role="status" data-backup-pending>
+    <div id="queue-warnings" class="alert alert-warning" role="status" data-backup-pending>
         <strong>Possible queue stall</strong> · Waiting at least {{ $queueMinutes }} {{ $queueMinutes === 1 ? 'minute' : 'minutes' }}
         <ul>
             @foreach ($queueWarnings as $label => $warning)

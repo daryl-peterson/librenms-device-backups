@@ -11,6 +11,26 @@ use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\TestWith;
 
 final class DeviceSshControllerTest extends PluginTestCase {
+    public function testWebProfilesKeepCredentialsSeparateAndRejectForeignPaths(): void {
+        $this->enableLayoutRendering();
+        $device = $this->device(['os' => 'pmp', 'hardware' => 'PMP 450i', 'hostname' => 'radio.example.test']);
+        $controller = new DeviceSshController();
+        $data = ['profile' => 'pmp450', 'web_user' => 'backup', 'web_port' => '443',
+            'export_path' => '/001122334455.cfg', 'web_password' => 'fixture-password'];
+        $controller->update($this->request('/', 'POST', $data), $device);
+        self::assertSame('fixture-password', Target::get($device)['web_password']);
+        $html = $controller->edit($device)->render();
+        self::assertStringContainsString('Test Saved Web Export', $html);
+        self::assertStringNotContainsString('fixture-password', $html);
+        $controller->update($this->request('/', 'POST', ['export_path' => '//other.example.test/other.cfg'] + $data), $device);
+        self::assertSame($data['export_path'], Target::get($device)['export_path']);
+        unset($data['web_password']);
+        $controller->update($this->request('/', 'POST', ['http_digest' => 1] + $data), $device);
+        self::assertFalse(Target::get($device)['http_digest']);
+        self::assertArrayNotHasKey('web_password', $this->session->getOldInput());
+    }
+
+    #[TestWith(['epmp'])]
     #[TestWith(['routeros'])]
     #[TestWith(['netonix'])]
     public function testEnrollsConfigurationExportProfilesWithoutAnEnablePasswordOrCliHostname(string $profile): void {

@@ -26,8 +26,14 @@ final class Target {
         'airos' => '/tmp/system.cfg',
         'airfiber' => '/tmp/system.cfg',
         'pfsense' => '/conf/config.xml',
+        'opnsense' => '/conf/config.xml',
+        'ltu' => '/tmp/system.cfg',
+        'airfiber60' => '/tmp/system.cfg',
     ];
-    public const CONFIG_EXPORTS = ['routeros' => 'routeros.rsc', 'netonix' => 'netonix.NCFG'];
+    public const CONFIG_EXPORTS = [
+        'epmp' => 'epmp.json', 'cnwave' => 'node_config.json', 'unifi' => 'network.unf',
+        'routeros' => 'routeros.rsc', 'netonix' => 'netonix.NCFG',
+    ];
     public const SERVERS = ['server', 'dhcp', 'dns', 'dhcp-dns', 'dhcp-dns-old', 'dns-old', 'kea', 'dhcp-helper', 'kea-helper'];
 
     /**
@@ -47,6 +53,11 @@ final class Target {
             'timos' => 'timos',
             'dnos', 'powerconnect' => 'dell',
             'edgeos', 'airos', 'routeros', 'netonix', 'pfsense' => $device->os,
+            'epmp', 'opnsense', 'swos' => $device->os,
+            'pmp' => preg_match('/450/i', $device->hardware . ' ' . $device->sysDescr) ? 'pmp450' : null,
+            'cnwave60' => 'cnwave',
+            'airos-af-ltu' => 'ltu',
+            'airos-af60' => 'airfiber60',
             'airos-af' => 'airfiber',
             'edgeswitch' => preg_match('/\b(?:UniFi|USW|US-\d)/i', $device->hardware . ' ' . $device->sysDescr)
                 ? null : 'edgeswitch',
@@ -62,7 +73,7 @@ final class Target {
      * @since 0.0.1
      */
     public static function profiles(): array {
-        return [...self::SWITCHES, ...array_keys(self::CONFIG_FILES), ...array_keys(self::CONFIG_EXPORTS), Web600Collector::PROFILE, ...self::SERVERS];
+        return [...self::SWITCHES, ...array_keys(self::CONFIG_FILES), ...array_keys(self::CONFIG_EXPORTS), ...array_keys(WebExport::MEMBERS), Web600Collector::PROFILE, ...self::SERVERS];
     }
 
     /**
@@ -107,6 +118,9 @@ final class Target {
     public static function archiveMember(string $profile): string {
         if ($profile === Web600Collector::PROFILE) {
             return Web600Collector::CONFIGURATION;
+        }
+        if (isset(WebExport::MEMBERS[$profile])) {
+            return WebExport::MEMBERS[$profile];
         }
         if (isset(self::CONFIG_FILES[$profile])) {
             return basename(self::CONFIG_FILES[$profile]);

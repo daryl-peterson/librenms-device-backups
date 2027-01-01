@@ -19,7 +19,11 @@
         .backup-summary dd { margin: 3px 0 0; font-size: 19px; font-weight: 600; line-height: 1.3; }
         .backup-summary dd a { font-size: 15px; }
         @media (max-width: 991px) { .backup-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-        @media (max-width: 480px) { .backup-summary { grid-template-columns: 1fr; } }
+        @media screen and (max-width: 480px) {
+            .backup-summary { gap: 6px; }
+            .backup-summary > div { padding: 7px; }
+            .backup-summary dd a { font-size: 13px; }
+        }
     </style>
 @endpush
 
@@ -62,12 +66,23 @@
                 </dd>
             </div>
         </dl>
-        @if ($overdueCount)
-            <div class="alert alert-warning" role="status">
-                <a class="alert-link" href="{{ route($plugin->name . '.backups.devices', ['overdue' => 1]) }}">
-                    Overdue backups · {{ number_format($overdueCount) }} {{ $overdueCount === 1 ? 'device' : 'devices' }}
-                </a>
-                · These devices missed their scheduled backup and the grace period has passed.
+        @include('device-backups::partials.coverage')
+        @if ($coverage['failed']->isNotEmpty() || $overdueCount || $queueWarnings)
+            <div class="alert alert-warning" role="status" style="display:flex; flex-wrap:wrap; gap:8px 18px">
+                <strong>Needs attention</strong>
+                @if ($coverage['failed']->isNotEmpty())
+                    <a class="alert-link text-danger" href="{{ route('device-backups.backups.devices', ['filter' => 'failed']) }}">
+                        Latest collection failed · {{ number_format($coverage['failed']->count()) }}
+                    </a>
+                @endif
+                @if ($overdueCount)
+                    <a class="alert-link" href="{{ route('device-backups.backups.devices', ['overdue' => 1]) }}">
+                        Overdue backups · {{ number_format($overdueCount) }} {{ $overdueCount === 1 ? 'device' : 'devices' }}
+                    </a>
+                @endif
+                @if ($queueWarnings)
+                    <a class="alert-link" href="#queue-warnings">Possibly stalled · {{ number_format(collect($queueWarnings)->sum('total')) }}</a>
+                @endif
             </div>
         @endif
         @include($plugin->name . '::partials.queue-warnings')
@@ -75,7 +90,7 @@
             <legend style="border: 0px; font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">Backup Runs
             </legend>
             <div class="table-responsive">
-                <table class="table table-striped">
+                <table class="table backup-list backup-runs table-striped">
                     <thead>
                         <tr>
                             <th scope="col">Run</th>
@@ -98,14 +113,14 @@
                                         ? "Manual run #{$entry->id} · Device #{$entry->requested_device_id}"
                                         : "View attempts for run #{$entry->id}";
                                 @endphp
-                                <td class="text-nowrap">
+                                <td data-label="Run" class="text-nowrap">
                                     <a title="{{ $runLabel }}" aria-label="{{ $runLabel }}"
                                         href="{{ route('device-backups.backups.status', array_replace($attemptQuery, ['run' => $entry->id])) }}#backup-attempts">#{{ $entry->id }}</a>
                                 </td>
-                                <td>{{ $entry->status === 'queued' ? '—' : \DRP\DeviceBackups\Helper::localTime($entry->started_at) }}</td>
-                                <td>{{ \DRP\DeviceBackups\Helper::localTime($entry->finished_at) }}</td>
-                                <td class="text-nowrap">{{ \DRP\DeviceBackups\Helper::runDuration($entry->started_at, $entry->finished_at) }}</td>
-                                <td>@include($plugin->name . '::partials.backup-status-badge', [
+                                <td data-label="Started">{{ $entry->status === 'queued' ? '—' : \DRP\DeviceBackups\Helper::localTime($entry->started_at) }}</td>
+                                <td data-label="Finished">{{ \DRP\DeviceBackups\Helper::localTime($entry->finished_at) }}</td>
+                                <td data-label="Duration" class="text-nowrap">{{ \DRP\DeviceBackups\Helper::runDuration($entry->started_at, $entry->finished_at) }}</td>
+                                <td data-label="Status">@include($plugin->name . '::partials.backup-status-badge', [
                                     'state' => $entry->status,
                                 ])</td>
                                 @foreach ([
@@ -113,7 +128,7 @@
                                     'unchanged' => [$entry->unchanged, 'unchanged', '#337ab7'],
                                     'failed' => [$entry->failed, 'failed', '#c9302c'],
                                 ] as $outcome => [$count, $description, $countColor])
-                                    <td>
+                                    <td class="run-count" data-label="{{ $outcome === 'unchanged' ? 'No change' : ucfirst($outcome) }}">
                                         @if ($count > 0)
                                             <a href="{{ route('device-backups.backups.status', array_replace($attemptQuery, [
                                                 'run' => $entry->id, 'status' => $outcome, 'search' => null,
@@ -141,7 +156,7 @@
                                         };
                                         $label = ($icon === 'bell' ? 'Change alert ' : 'Report email ') . $description;
                                     @endphp
-                                    <td class="text-center">
+                                    <td data-label="{{ $icon === 'bell' ? 'Change alert' : 'Report email' }}" class="text-center run-delivery">
                                         <span class="fa fa-{{ $icon }} fa-lg" role="img" tabindex="0"
                                             style="color: {{ $color }}" title="{{ $label }}" aria-label="{{ $label }}"></span>
                                     </td>
@@ -165,6 +180,15 @@
 
             @if (session()->has('success') || session()->has('error'))
                 @include($plugin->name . '::layouts.flash-messages')
+            @endif
+            @if ($selectedRun?->finished_at && $retryCount)
+                <form method="POST" action="{{ route('device-backups.backups.retry', ['run' => $run]) }}">
+                    @csrf
+                    <button class="btn btn-warning" type="submit">
+                        <i class="fa fa-repeat" aria-hidden="true"></i> Retry all failed devices in run #{{ $run }} ({{ $retryCount }})
+                    </button>
+                    <p class="help-block">Includes devices outside the current filters. Each retry creates a new manual run.</p>
+                </form>
             @endif
             @if ($selectedRun?->requested_at)
                 <p>

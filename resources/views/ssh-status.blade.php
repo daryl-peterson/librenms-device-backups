@@ -7,7 +7,7 @@
 
         <form method="GET" action="{{ route('device-backups.backups.ssh.index') }}" class="form-inline">
             <label for="backup-ssh-search">Find a Device</label>
-            <input id="backup-ssh-search" name="search" class="form-control" value="{{ $search }}" placeholder="Hostname or device ID">
+            <input id="backup-ssh-search" type="search" name="search" class="form-control" value="{{ $search }}" placeholder="Hostname or device ID">
             <button type="submit" class="btn btn-default">Search</button>
             @if ($search !== '')
                 <a class="btn btn-link" href="{{ route('device-backups.backups.ssh.index') }}">Clear Search</a>
@@ -15,7 +15,7 @@
         </form>
 
         <div class="table-responsive">
-            <table class="table table-striped">
+            <table class="table backup-list table-striped">
                 <thead>
                     <tr>
                         <th scope="col">Device</th>
@@ -31,15 +31,15 @@
                             $check = \DRP\DeviceBackups\Backup\DeviceSshStatus::get($device);
                         @endphp
                         <tr>
-                            <td>
+                            <td data-label="Device">
                                 <a href="{{ route('device.overview', ['device' => $device->getKey()]) }}">{{ $device->hostname }}</a>
                                 @if ($device->disabled)
                                     <span class="text-muted">(Disabled)</span>
                                 @endif
                             </td>
-                            <td>@include('device-backups::partials.ssh-state')</td>
-                            <td>{{ \DRP\DeviceBackups\Helper::localTime($check['checked_at'] ?? null) }}</td>
-                            <td>
+                            <td data-label="Last SSH result">@include('device-backups::partials.ssh-state')</td>
+                            <td data-label="Last checked">{{ \DRP\DeviceBackups\Helper::localTime($check['checked_at'] ?? null) }}</td>
+                            <td data-label="Actions">
                                 <a class="btn btn-default btn-sm"
                                     href="{{ route('device-backups.backups.ssh.edit', ['device' => $device->getKey()]) }}">
                                     {{ $enrolled ? 'Edit Backup Settings' : 'Configure Backup' }}

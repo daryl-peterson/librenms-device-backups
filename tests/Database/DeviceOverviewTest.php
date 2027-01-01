@@ -12,7 +12,8 @@ final class DeviceOverviewTest extends PluginTestCase {
         $overview = new DeviceOverview();
         $switch = $this->device(['os' => 'netonix']);
         $server = $this->device(['os' => 'linux']);
-        $unsupported = $this->device(['os' => 'swos']);
+        $unsupported = $this->device(['os' => 'unsupported']);
+        self::assertTrue($overview->authorize($this->user, $this->device(['os' => 'swos'])));
 
         self::assertTrue($overview->authorize($this->user, $switch));
         self::assertFalse($overview->data($switch)['canStartBackup']);

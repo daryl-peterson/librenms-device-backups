@@ -45,8 +45,8 @@ final class DeviceFileCollector {
         if (!is_string($text)) {
             throw new BackupFailure('The device did not return a readable configuration file.');
         }
-        if ($profile === 'pfsense') {
-            self::validatePfSense($text);
+        if (in_array($profile, ['pfsense', 'opnsense'], true)) {
+            self::validateFirewall($text, $profile);
             return;
         }
         if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $text) || preg_match(SshCapture::CLI_ERRORS, $text)) {
@@ -62,7 +62,7 @@ final class DeviceFileCollector {
     }
 
     /**
-     * Validate the pfSense configuration XML.
+     * Validate the firewall configuration XML.
      *
      * @param string $text The XML configuration text.
      *
@@ -70,9 +70,10 @@ final class DeviceFileCollector {
      *
      * @since 0.0.1
      */
-    private static function validatePfSense(#[\SensitiveParameter] string $text): void {
+    private static function validateFirewall(#[\SensitiveParameter] string $text, string $profile): void {
+        $name = $profile === 'opnsense' ? 'OPNsense' : 'pfSense';
         if (!class_exists(DOMDocument::class)) {
-            throw new BackupFailure('The PHP DOM extension is required to verify pfSense configuration backups.');
+            throw new BackupFailure('The PHP DOM extension is required to verify firewall configuration backups.');
         }
         $xml = new DOMDocument();
         $flags = LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING;
@@ -81,10 +82,10 @@ final class DeviceFileCollector {
         }
         if (
             trim($text) === '' || !$xml->loadXML($text, $flags)
-            || $xml->doctype !== null || $xml->documentElement?->tagName !== 'pfsense'
+            || $xml->doctype !== null || $xml->documentElement?->tagName !== $profile
             || $xml->documentElement->getElementsByTagName('system')->length === 0
         ) {
-            throw new BackupFailure('The device did not return a complete pfSense configuration XML file.');
+            throw new BackupFailure("The device did not return a complete $name configuration XML file.");
         }
     }
 }

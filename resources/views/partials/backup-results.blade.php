@@ -18,7 +18,7 @@
     @include('device-backups::partials.bulk-archives')
 @endif
 <div class="table-responsive">
-    <table class="table table-striped">
+    <table class="table backup-list table-striped">
         <thead>
             <tr>
                 @foreach ($columns as $column => $label)
@@ -28,7 +28,7 @@
                             && ($column !== 'archive' || ($sortArchive ?? false));
                         $sorted = $sortable && $sort === $column;
                     @endphp
-                    <th scope="col"
+                    <th scope="col" @class(['backup-sort' => $sortable])
                         @if ($sorted) aria-sort="{{ $direction === 'asc' ? 'ascending' : 'descending' }}" @endif>
                         @if ($sortable)
                             @php
@@ -64,7 +64,7 @@
                 @endphp
                 <tr>
                     @if ($bulk)
-                        <td>
+                        <td data-label="Select">
                             @if ($available)
                                 <label><input type="checkbox" form="bulk-archives" name="archives[]" value="{{ $result->id }}">
                                     #{{ $result->id }}</label>
@@ -72,22 +72,22 @@
                         </td>
                     @endif
                     @if ($showDevice)
-                        <td><a
+                        <td data-label="Device"><a
                                 href="{{ route('device-backups.backups.history', ['device' => $result->device_id]) }}">{{ $result->hostname }}</a>
                         </td>
                     @endif
                     @if ($showRun)
-                        <td><a
+                        <td data-label="Run"><a
                                 href="{{ route('device-backups.backups.status', ['run' => $result->run_id]) }}">#{{ $result->run_id }}</a>
                         </td>
                     @endif
-                    <td>{{ \DRP\DeviceBackups\Helper::localTime($result->run_started_at) }}</td>
-                    <td>{{ $result->profile ?? '—' }}</td>
-                    <td>@include('device-backups::partials.backup-status-badge', [
+                    <td data-label="Run started">{{ \DRP\DeviceBackups\Helper::localTime($result->run_started_at) }}</td>
+                    <td data-label="Profile">{{ $result->profile ?? '—' }}</td>
+                    <td data-label="Status">@include('device-backups::partials.backup-status-badge', [
                         'state' => $result->status,
                         'detailsId' => $detailsId,
                     ])</td>
-                    <td>
+                    <td data-label="Archive">
                         @if ($available)
                             @php
                                 $queued = isset($result->integrity_requested_at);
@@ -143,6 +143,13 @@
                                     <i class="fa fa-cog" aria-hidden="true"></i>
                                 </button>
                             @endif
+                        @elseif ($result->status === 'failed' && !empty($result->run_finished_at) && $result->profile !== 'upload')
+                            <form method="POST" action="{{ route('device-backups.backups.retry', ['run' => $result->run_id, 'deviceId' => $result->device_id]) }}">
+                                @csrf
+                                <button type="submit" class="btn btn-default btn-sm" aria-label="Retry backup for {{ $result->hostname }}">
+                                    <i class="fa fa-repeat" aria-hidden="true"></i> Retry
+                                </button>
+                            </form>
                         @else
                             —
                         @endif

@@ -81,6 +81,7 @@ final class BackupController extends Controller {
             return view($pname . '::backup-status', [
                 'plugin' => $this->plugin,
                 'summary' => $store->statusSummary(),
+                'coverage' => $store->coverage(),
                 'overdueCount' => $store->overdueDevices($schedule)->count(),
                 'queueMinutes' => $schedule->queueMinutes,
                 'queueWarnings' => $store->queueWarnings($schedule->queueMinutes, !empty($settings[OffsiteSftp::SETTINGS_KEY]['enabled'])),
@@ -95,6 +96,7 @@ final class BackupController extends Controller {
                 )->fragment('backup-attempts'),
                 'run' => $run,
                 'selectedRun' => $run === null ? null : $store->findRun($run),
+                'retryCount' => $run ? $store->failedDevices($run, null)->count() : 0,
                 'status' => $status,
                 'profiles' => $profiles,
                 'profile' => $profile,
@@ -120,13 +122,22 @@ final class BackupController extends Controller {
         $store = $this->store();
         $search = $this->searchTerm($request->query('search'));
         $direction = $request->query('direction') === 'desc' ? 'desc' : 'asc';
-        $onlyOverdue = $request->boolean('overdue');
+        $filter = $request->boolean('overdue') ? 'overdue' : $request->query('filter');
+        $filter = in_array($filter, ['overdue', 'failed', 'covered', 'never', 'disabled', 'unenrolled', 'enrolled'], true) ? $filter : null;
         try {
             $overdue = $store->overdueDevices(BackupSchedule::fromSettings(PluginData::getSettings()));
-            $inventory = Target::inventory($search)->withExists([
-                'attribs as backup_enrolled' => fn($query) => $query->where('attrib_type', Target::ATTRIBUTE),
-            ])->when($onlyOverdue, fn($query) => $query->whereIntegerInRaw('device_id', $overdue->keys()))
-                ->reorder()->orderByRaw('LOWER(hostname) ' . $direction)->orderBy('device_id')
+            $coverage = $store->coverage();
+            $enrolled = fn($q) => $q->where('attrib_type', Target::ATTRIBUTE);
+            $inventory = Target::inventory($search)->withExists(['attribs as backup_enrolled' => $enrolled]);
+            match ($filter) {
+                'overdue' => $inventory->whereIntegerInRaw('device_id', $overdue->keys()),
+                'covered', 'failed', 'never' => $inventory->whereIntegerInRaw('device_id', $coverage[$filter]),
+                'disabled' => $inventory->where('disabled', true),
+                'unenrolled' => $inventory->where('disabled', false)->whereDoesntHave('attribs', $enrolled),
+                'enrolled' => $inventory->where('disabled', false)->whereHas('attribs', $enrolled),
+                default => null,
+            };
+            $inventory = $inventory->reorder()->orderByRaw('LOWER(hostname) ' . $direction)->orderBy('device_id')
                 ->simplePaginate(25)->withQueryString();
 
             $deviceIds = $inventory->getCollection()->modelKeys();
@@ -136,8 +147,9 @@ final class BackupController extends Controller {
                 'plugin' => $this->plugin,
                 'devices' => $inventory,
                 'overdue' => $overdue,
-                'onlyOverdue' => $onlyOverdue,
-                'attempts' => $store->latestAttempts($deviceIds),
+                'filter' => $filter,
+                'coverage' => $coverage,
+                'attempts' => $store->latestAttempts($deviceIds, collectionsOnly: true),
                 'lastChanges' => $store->lastConfigurationChanges($deviceIds),
                 'pendingRequests' => $requests->pendingFor($deviceIds),
                 'search' => $search,
@@ -325,6 +337,7 @@ final class BackupController extends Controller {
             ? redirect()->route('device-backups.backups.devices', [
                 'search' => $search !== '' ? $search : null,
                 'overdue' => $request->boolean('overdue') ? 1 : null,
+                'filter' => $request->query('filter'),
                 'page' => filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]) ?: null,
                 'direction' => $request->query('direction') === 'desc' ? 'desc' : null,
             ])
@@ -335,16 +348,7 @@ final class BackupController extends Controller {
         }
 
         try {
-            [$id, $queued] = Target::withLockedDevice($device, static function (Device $current) use ($requests): array {
-                if ($current->disabled || Target::revision($current) === null) {
-                    throw new BackupFailure('Enable the device and save its SSH settings before starting a backup.');
-                }
-
-                $pending = $requests->pending($current->getKey());
-                return $pending
-                    ? [$pending->id, false]
-                    : [$requests->enqueue($current->getKey()), true];
-            });
+            [$id, $queued] = $this->queueDevice($device, $requests);
         } catch (BackupFailure $e) {
             return $redirect->with('error', $e->getMessage());
         } catch (QueryException) {
@@ -355,6 +359,62 @@ final class BackupController extends Controller {
             $queued ? 'success' : 'info',
             $queued ? "Backup #$id queued. LibreNMS will pick it up on a scheduler pass." : "Backup #$id is already queued or running.",
         );
+    }
+
+    private function queueDevice(Device $device, ManualBackupRequests $requests): array {
+        return Target::withLockedDevice($device, static function (Device $current) use ($requests): array {
+            if ($current->disabled || Target::revision($current) === null) {
+                throw new BackupFailure('Enable the device and save its SSH settings before starting a backup.');
+            }
+
+            $pending = $requests->pending($current->getKey());
+            return $pending
+                ? [$pending->id, false]
+                : [$requests->enqueue($current->getKey()), true];
+        });
+    }
+
+    /** Retry only failures belonging to this completed run, using current device settings. */
+    public function retry(ManualBackupRequests $requests, int $run, ?int $deviceId = null): RedirectResponse {
+        $store = $this->store();
+        $redirect = redirect()->route('device-backups.backups.status', ['run' => $run, 'status' => 'failed'])
+            ->withFragment('backup-attempts');
+        if (PluginSettings::archivePassword($this->plugin->settings) === null) {
+            return $redirect->with('error', 'Set a ZIP archive password before retrying backups.');
+        }
+
+        $queued = 0;
+        try {
+            $entry = $store->findRun($run);
+            abort_unless($entry, 404);
+            if (!$entry->finished_at) {
+                return $redirect->with('error', 'Wait for the run to finish before retrying.');
+            }
+            $ids = $store->failedDevices($run, $deviceId);
+            if ($ids->isEmpty()) {
+                return $redirect->with('error', 'No matching failed collections in this run.');
+            }
+            foreach (Device::whereIntegerInRaw('device_id', $ids)->lazyById(100, 'device_id') as $device) {
+                if (!Gate::allows('view', $device)) {
+                    continue;
+                }
+                try {
+                    [, $added] = $this->queueDevice($device, $requests);
+                    $queued += (int) $added;
+                } catch (BackupFailure|ModelNotFoundException) {
+                    // Disabled, unenrolled or removed while the run was being reviewed.
+                }
+            }
+        } catch (QueryException) {
+            return $redirect->with('error', "Database error after queuing $queued retries. Check the queue before retrying.");
+        }
+
+        $skipped = $ids->count() - $queued;
+        $message = "Retries queued · $queued";
+        if ($skipped) {
+            $message .= " · $skipped skipped (already pending or unavailable)";
+        }
+        return $redirect->with($queued ? 'success' : 'error', $message);
     }
 
     /**
