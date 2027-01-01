@@ -208,7 +208,7 @@ final class RunBackups extends Command {
                 try {
                     if ($result['status'] === 'success') {
                         $debug?->step('store backup');
-                        $attempt = $store->recordCapture($result, $archive, $archiveLimit, $alertRecipient ? $password : null, $offsite);
+                        $attempt = $store->recordCapture($result, $archive, $archiveLimit, $password, $offsite, alerts: (bool) $alertRecipient);
                         if (isset($attempt['change'])) {
                             $changes[] = $attempt + ['device_id' => $result['device_id'], 'hostname' => $result['hostname']];
                         }

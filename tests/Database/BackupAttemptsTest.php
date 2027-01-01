@@ -2,7 +2,11 @@
 
 namespace DRP\DeviceBackups\Tests\Database;
 
+use Carbon\CarbonImmutable;
 use DateTimeImmutable;
+use DRP\DeviceBackups\Backup\BackupSchedule;
+use DRP\DeviceBackups\Controllers\BackupScheduleController;
+use DRP\DeviceBackups\PluginSettings;
 use Dom\HTMLDocument;
 use DRP\DeviceBackups\Backup\Archives;
 use DRP\DeviceBackups\Backup\BackupStore;
@@ -21,6 +25,82 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
 final class BackupAttemptsTest extends PluginTestCase {
+    public function testScheduleSavesWarningSettingsWhilePaused(): void {
+        $this->enableLayoutRendering();
+        $controller = new BackupScheduleController();
+        $controller->update($this->request('/', 'POST', [
+            'enabled' => '0', 'days' => [1, 5], 'time' => '18:00', 'timezone' => 'UTC',
+            'grace_minutes' => '45', 'queue_minutes' => '25',
+        ]));
+        $schedule = BackupSchedule::fromSettings((new PluginSettings())->all());
+        self::assertNull($schedule->dueSince());
+        self::assertSame(45, $schedule->graceMinutes);
+        self::assertSame(25, $schedule->queueMinutes);
+        self::assertStringContainsString('Dashboard warnings', $controller->edit()->render());
+    }
+
+    public function testOverdueFilterUsesLocalScheduleGraceAndCollectedAttemptsOnly(): void {
+        app('view')->share('errors', new ViewErrorBag());
+        $this->registerViewFixtures();
+        $settings = ['enabled' => true, 'days' => [5], 'time' => '18:00', 'timezone' => 'America/Chicago',
+            'grace_minutes' => 30, 'queue_minutes' => 12];
+        $this->plugin(['backup_schedule' => $settings]);
+        $device = $this->device(['hostname' => 'stale.example.test']);
+        $disabled = $this->device(['hostname' => 'disabled.example.test', 'disabled' => true]);
+        $this->device(['hostname' => 'unenrolled.example.test']);
+        foreach ([$device, $disabled] as $target) {
+            self::assertTrue(Target::save($target, $this->enrollment()));
+        }
+        $store = new BackupStore();
+        $data = ['device_id' => $device->getKey(), 'hostname' => $device->hostname, 'status' => 'success', 'profile' => 'ios'];
+        $run = $store->start();
+        DB::table('device_backup_runs')->where('id', $run)->update(['started_at' => '2026-12-26 00:05:00']);
+        $store->record($data + ['run_id' => $run]);
+        $schedule = BackupSchedule::fromSettings(['backup_schedule' => $settings]);
+        CarbonImmutable::withTestNow('2027-01-02 00:29:00 UTC', function () use ($store, $schedule): void {
+            self::assertTrue($store->overdueDevices($schedule)->isEmpty());
+        });
+        CarbonImmutable::withTestNow('2027-01-02 00:30:00 UTC', function () use ($store, $data, $schedule): void {
+            self::assertSame('2027-01-02 00:00:00', $schedule->dueSince()->toDateTimeString());
+            $run = $store->start();
+            DB::table('device_backup_runs')->where('id', $run)->update(['started_at' => '2027-01-02 00:05:00']);
+            $store->record(['run_id' => $run, 'profile' => 'upload'] + $data);
+            $store->record(['run_id' => $run, 'status' => 'failed'] + $data);
+            self::assertStringContainsString('Overdue backups · 1 device', $this->backupStatus([])->render());
+            $view = (new BackupController())->devices($this->request('/?overdue=1'), new ManualBackupRequests());
+            self::assertSame([$data['device_id']], $view->getData()['devices']->getCollection()->modelKeys());
+            self::assertStringContainsString('Last successful collection', $view->render());
+            $store->record(['run_id' => $run, 'status' => 'unchanged'] + $data);
+            self::assertTrue($store->overdueDevices($schedule)->isEmpty());
+        });
+    }
+
+    public function testOnlyLatePendingWorkTriggersQueueWarnings(): void {
+        $this->registerViewFixtures();
+        $device = $this->device(['hostname' => 'queued.example.test']);
+        [$id] = $this->storedArchive($device);
+        $run = (new ManualBackupRequests())->enqueue($device->getKey());
+        $store = new BackupStore();
+        $result = DB::table('device_backup_results')->where('id', $id);
+        $result->update(['integrity_requested_at' => now('UTC'), 'sftp_due_at' => now('UTC')->addHour()]);
+        self::assertSame([], $store->queueWarnings(15, true));
+        $past = now('UTC')->subMinutes(16);
+        $result->update(['integrity_requested_at' => $past]);
+        DB::table('device_backup_runs')->where('id', $run)->update(['requested_at' => $past]);
+        self::assertSame(['Backup requests', 'Integrity checks'], array_keys($store->queueWarnings(15, true)));
+        $result->update(['sftp_due_at' => $past]);
+        self::assertCount(2, $store->queueWarnings(15, false));
+        self::assertCount(3, $store->queueWarnings(15, true));
+        self::assertSame([], $store->queueWarnings(20, true));
+        self::assertStringContainsString('Possible queue stall', $this->backupStatus([])->render());
+        $storage = (new BackupController())->storage($this->request())->render();
+        self::assertStringContainsString('Integrity checks · 1 waiting', $storage);
+        self::assertStringNotContainsString('Backup requests ·', $storage);
+        $result->update(['integrity_requested_at' => null, 'sftp_due_at' => null]);
+        $store->finish($run, false, 'not_sent');
+        self::assertSame([], $store->queueWarnings(15, true));
+    }
+
     public function testSearchMatchesEverySearchFieldAndTreatsWildcardsLiterally(): void {
         $store = new BackupStore();
         $run = $store->start();

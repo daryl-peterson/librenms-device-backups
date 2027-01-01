@@ -31,6 +31,7 @@ final class BackupStore {
         'archive' => 'has_archive',
     ];
 
+    private const UPLOAD_PROFILES = ['upload', Web600Collector::PROGRAMMING_PROFILE];
     private const CHUNK_SIZE = 48 * 1024;
     private Connection $db;
 
@@ -86,14 +87,15 @@ final class BackupStore {
     }
 
     /** Record a verified capture and return the outcome for this attempt. */
-    public function recordCapture(array $result, string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null, bool $offsite = false): array {
-        return $this->recordAttempt($result, $archive, $archiveLimit, $comparisonPassword, $offsite);
+    public function recordCapture(array $result, string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null, bool $offsite = false, bool $alerts = true): array {
+        return $this->recordAttempt($result, $archive, $archiveLimit, $comparisonPassword, $offsite, $alerts);
     }
 
     /** Publish a verified upload and its completed run together. */
     public function recordUpload(array $result, string $archive, int $archiveLimit, bool $offsite = false): array {
         return $this->db->transaction(function () use ($result, $archive, $archiveLimit, $offsite): array {
             $result['run_id'] = $this->start();
+            $result['archive_reason'] = 'Manual upload';
             $attempt = $this->recordCapture($result, $archive, $archiveLimit, offsite: $offsite);
             $this->finish($result['run_id'], false, 'not_sent');
 
@@ -101,17 +103,25 @@ final class BackupStore {
         }, 3);
     }
 
-    private function recordAttempt(array $result, ?string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null, bool $offsite = false): array {
-        return $this->db->transaction(function () use ($result, $archive, $archiveLimit, $comparisonPassword, $offsite): array {
+    private function recordAttempt(array $result, ?string $archive, int $archiveLimit, #[\SensitiveParameter] ?string $comparisonPassword = null, bool $offsite = false, bool $alerts = true): array {
+        return $this->db->transaction(function () use ($result, $archive, $archiveLimit, $comparisonPassword, $offsite, $alerts): array {
             $change = null;
             $device = $result['device_id'];
             $fingerprint = $result['content_sha256'] ?? null;
-            $programming = ($result['profile'] ?? null) === Web600Collector::PROGRAMMING_PROFILE;
+            $profile = $result['profile'] ?? null;
             if ($archive !== null && $result['status'] === 'success' && $fingerprint !== null) {
-                $latest = $this->storedArchives($device, $programming)->orderByDesc('id')->lockForUpdate()->first();
+                $latest = $this->storedArchives($device, $profile)->orderByDesc('id')->lockForUpdate()->first();
                 // Never rely on a failed copy to suppress storage of a fresh capture.
                 $sameContent = $latest !== null && $latest->content_sha256 === $fingerprint;
-                if ($sameContent && ($latest->integrity_passed === null || $latest->integrity_passed)) {
+                $usable = $latest !== null && ($latest->integrity_passed === null || $latest->integrity_passed);
+                if ($usable && !$sameContent && $comparisonPassword !== null && $latest->content_sha256 !== null
+                    && $latest->profile === $result['profile'] && in_array($latest->profile, Target::SWITCHES, true)) {
+                    $sameContent = BackupComparison::matchesSwitchCapture($this, $latest, $fingerprint, $comparisonPassword);
+                }
+                if ($usable && $sameContent) {
+                    // Weekly snapshots resolve unchanged attempts using the retained archive's fingerprint.
+                    $result['content_sha256'] = $latest->content_sha256;
+                    unset($result['archive_reason']);
                     $result['status'] = 'unchanged';
                     $result['sha256'] = null;
                     $result['archive_bytes'] = null;
@@ -130,18 +140,32 @@ final class BackupStore {
                     if ($comparisonPassword !== null && $latest !== null && !$sameContent) {
                         $change = ChangeAlerts::inspect($this, $latest, (object) (['id' => $id] + $result), $comparisonPassword);
                     }
+                    $reason = match (true) {
+                        isset($result['archive_reason']) => $result['archive_reason'],
+                        $latest === null => 'No previous archive retained',
+                        !$usable => 'Previous archive failed its integrity check',
+                        $latest->profile !== $result['profile'] => 'Backup profile changed',
+                        $change !== null => $change,
+                        $comparisonPassword === null || !BackupComparison::supports((object) $result, $latest)
+                            => 'No comparable configuration available',
+                        default => 'Archive content changed outside the compared configuration',
+                    };
+                    $this->db->table('device_backup_results')->where('id', $id)->update([
+                        'archive_reason' => $reason,
+                        'configuration_changed_at' => $reason === ChangeAlerts::CONFIGURATION_CHANGED ? now('UTC') : null,
+                    ]);
                     // A return to an older configuration is a change. Keep its newest copy.
-                    $duplicates = $this->storedArchives($device, $programming)->where('content_sha256', $fingerprint)->where('id', '<', $id);
+                    $duplicates = $this->storedArchives($device, $profile)->where('content_sha256', $fingerprint)->where('id', '<', $id);
                     $this->removeArchives($duplicates->whereNull('sftp_due_at'), $device, 'Duplicate removed');
                 }
             }
 
             if ($archiveLimit > 0 && ($archive !== null && $result['status'] === 'success' || $result['status'] === 'unchanged')) {
-                $this->expireArchives($device, $archiveLimit, $programming);
+                $this->expireArchives($device, $archiveLimit, $profile);
             }
 
             $attempt = ['id' => $id, 'status' => $result['status']];
-            if ($change !== null) {
+            if ($alerts && $change !== null) {
                 $attempt['change'] = $change;
             }
 
@@ -170,14 +194,14 @@ final class BackupStore {
             }
 
             $device = $archive->device_id;
-            $programming = $archive->profile === Web600Collector::PROGRAMMING_PROFILE;
-            $stored = $this->storedArchives($device, $programming);
+            $profile = $archive->profile;
+            $stored = $this->storedArchives($device, $profile);
             if ($archive->content_sha256 !== null
                 && (clone $stored)->where('content_sha256', $archive->content_sha256)->where('id', '>', $archive->id)->exists()) {
                 $this->removeArchives((clone $stored)->where('id', $archive->id), $device, 'Duplicate removed');
             }
             if ($archiveLimit > 0) {
-                $this->expireArchives($device, $archiveLimit, $programming);
+                $this->expireArchives($device, $archiveLimit, $profile);
             }
         }, 3);
     }
@@ -223,15 +247,18 @@ final class BackupStore {
         }
     }
 
-    private function storedArchives(int $device, bool $programming): Builder {
+    private function storedArchives(int $device, ?string $profile): Builder {
         $query = $this->db->table('device_backup_results')
             ->where('device_id', $device)->where('status', 'success')
             ->whereNotNull('sha256')->where('archive_bytes', '>', 0);
-        return $programming ? $query->where('profile', Web600Collector::PROGRAMMING_PROFILE) : $this->excludeProgramming($query, 'profile');
+        // Retention, deduplication and comparison must use the same archive group.
+        return in_array($profile, self::UPLOAD_PROFILES, true)
+            ? $query->where('profile', $profile)
+            : $this->collected($query, 'profile');
     }
 
-    private function expireArchives(int $device, int $limit, bool $programming): void {
-        $archives = $this->storedArchives($device, $programming)
+    private function expireArchives(int $device, int $limit, ?string $profile): void {
+        $archives = $this->storedArchives($device, $profile)
             ->whereNull('baseline_device_id')->where('archive_protected', false);
         $oldestKept = (clone $archives)->orderByDesc('id')->offset($limit - 1)->value('id');
         if ($oldestKept === null) {
@@ -497,6 +524,48 @@ final class BackupStore {
         return $query->orderByDesc('results.id')->simplePaginate(25)->withQueryString();
     }
 
+    /** Return device IDs and the last successful collection, including unchanged observations. */
+    public function overdueDevices(BackupSchedule $schedule): Collection {
+        $due = $schedule->dueSince();
+        if ($due === null) {
+            return collect();
+        }
+        $ids = Target::inventory('')->reorder()->where('disabled', false)
+            ->whereHas('attribs', fn($query) => $query->where('attrib_type', Target::ATTRIBUTE))
+            ->pluck('device_id');
+        $last = $this->collected($this->resultDetails(), 'results.profile')
+            ->whereIntegerInRaw('results.device_id', $ids)
+            ->whereIn('results.status', ['success', 'unchanged'])
+            ->select('results.device_id', DB::raw('MAX(runs.started_at) AS last_success'))
+            ->groupBy('results.device_id')->pluck('last_success', 'device_id');
+
+        $cutoff = $due->toDateTimeString();
+        return $ids->mapWithKeys(fn($id) => [$id => $last->get($id)])
+            ->filter(fn($time) => $time === null || $time < $cutoff);
+    }
+
+    /** Use due times so intentional SFTP retry delays do not count as a stalled worker. */
+    public function queueWarnings(int $minutes, bool $sftp): array {
+        $cutoff = now('UTC')->subMinutes($minutes);
+        $warnings = [];
+        $queues = [
+            'Backup requests' => [$this->db->table('device_backup_runs')->where('status', 'queued'), 'requested_at'],
+            'Integrity checks' => [$this->db->table('device_backup_results'), 'integrity_requested_at'],
+        ];
+        if ($sftp) {
+            $queues['SFTP transfers'] = [$this->db->table('device_backup_results'), 'sftp_due_at'];
+        }
+        foreach ($queues as $label => [$query, $column]) {
+            $row = $query->where($column, '<=', $cutoff)
+                ->selectRaw("COUNT(*) AS total, MIN($column) AS oldest")->first();
+            if ($row->total) {
+                $warnings[$label] = $row;
+            }
+        }
+
+        return $warnings;
+    }
+
     /**
      * Get the latest backup attempts for the given devices.
      *
@@ -512,6 +581,14 @@ final class BackupStore {
             ->groupBy('device_id');
 
         return $this->resultDetails()->whereIn('results.id', $latest)->get()->keyBy('device_id');
+    }
+
+    /** Keep confirmed changes visible after archive retention removes the ZIP. */
+    public function lastConfigurationChanges(array $devices): Collection {
+        return $this->db->table('device_backup_results')
+            ->whereIn('device_id', $devices)->whereNotNull('configuration_changed_at')
+            ->groupBy('device_id')->selectRaw('device_id, MAX(configuration_changed_at) AS changed_at')
+            ->pluck('changed_at', 'device_id');
     }
 
     /**
@@ -626,13 +703,13 @@ final class BackupStore {
     }
 
     public function recentDownloads(int $device): Collection {
-        return $this->excludeProgramming($this->downloadable(), 'results.profile')->where('results.device_id', $device)
+        return $this->collected($this->downloadable(), 'results.profile')->where('results.device_id', $device)
             ->orderByDesc('results.id')->limit(2)->get();
     }
 
     /** Compare each device's last observed configuration in the window with its preceding snapshot. */
     public function weeklySnapshots(DateTimeInterface $start, DateTimeInterface $end): Collection {
-        $successful = $this->excludeProgramming($this->resultDetails(), 'results.profile')
+        $successful = $this->collected($this->resultDetails(), 'results.profile')
             ->whereIn('results.status', ['success', 'unchanged']);
         $period = (clone $successful)->where('runs.started_at', '>', $start)->where('runs.started_at', '<=', $end);
         $latest = $this->weeklyRanked($period, 'desc');
@@ -672,6 +749,11 @@ final class BackupStore {
     public function latestWeb600Programming(int $device): ?object {
         return $this->downloadable()->where('results.device_id', $device)
             ->where('results.profile', Web600Collector::PROGRAMMING_PROFILE)->orderByDesc('results.id')->first();
+    }
+
+    private function collected(Builder $query, string $column): Builder {
+        return $query->where(fn (Builder $profiles) => $profiles
+            ->whereNull($column)->orWhereNotIn($column, self::UPLOAD_PROFILES));
     }
 
     private function excludeProgramming(Builder $query, string $column): Builder {

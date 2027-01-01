@@ -176,6 +176,8 @@ final class BackupStoreTest extends DatabaseTestCase {
         self::assertSame($primary, $store->latestAttempts([12])[12]->id);
         self::assertSame([$primary], $store->recentDownloads(12)->pluck('id')->all());
         self::assertSame($secondary, $store->latestWeb600Programming(12)->id);
+        self::assertSame('Manual upload', $store->latestWeb600Programming(12)->archive_reason);
+        self::assertTrue($store->lastConfigurationChanges([12])->isEmpty());
         self::assertNull($store->findDownload(12, $oldSecondary));
 
         $newPrimary = $store->record($text, $archive, archiveLimit: 1);
@@ -276,6 +278,8 @@ final class BackupStoreTest extends DatabaseTestCase {
         self::assertFalse($store->verifyStoredArchive($row));
         $fresh = $this->capture($store, 'hostname edge', 1, 12, 'fixture-password');
         self::assertSame('success', $fresh['status']);
+        self::assertSame('Previous archive failed its integrity check', $store->findDownload(12)->archive_reason);
+        self::assertTrue($store->lastConfigurationChanges([12])->isEmpty());
         self::assertArrayNotHasKey('change', $fresh);
         self::assertTrue($store->verifyStoredArchive($store->findDownload(12, $fresh['id'])));
         self::assertSame(12, $store->findDownload(12, $row->id)->baseline_device_id);
@@ -289,6 +293,7 @@ final class BackupStoreTest extends DatabaseTestCase {
         self::assertArrayNotHasKey('change', $first);
         self::assertArrayNotHasKey('change', $capture("header\nntp clock-period 10\n"));
         $noise = $capture("header\nntp clock-period 20\n");
+        self::assertSame('unchanged', $noise['status']);
         self::assertArrayNotHasKey('change', $noise);
         $changed = $capture("header\nhostname core\n");
         self::assertSame('Configuration changed', $changed['change']);
@@ -296,7 +301,62 @@ final class BackupStoreTest extends DatabaseTestCase {
         self::assertArrayNotHasKey('change', $this->capture($store, 'alerts disabled'));
     }
 
-    private function capture(BackupStore $store, string $configuration, int $limit = 2, int $device = 12, ?string $password = null): array {
+    public function testTimosNoiseMatchesLegacyArchivesEvenWithoutAlerts(): void {
+        $store = new BackupStore();
+        $first = $this->capture($store, "# Generated Monday\r\nexit all\r\n# Finished Monday\r\n", profile: 'timos');
+        $legacy = Archives::switchFingerprint('running-config.txt', "# Generated Monday\r\nexit all\r\n");
+        DB::table('device_backup_results')->where('id', $first['id'])->update(['content_sha256' => $legacy]);
+        $capture = fn($text) => $this->capture($store, $text, password: 'fixture-password', profile: 'timos', alerts: false);
+        $repeat = $capture("# Built on Tuesday\n# Generated Tuesday\nexit all\n# Finished Tuesday\n");
+        self::assertSame('unchanged', $repeat['status']);
+        self::assertNull($store->findDownload(12, $repeat['id']));
+        self::assertSame($legacy, DB::table('device_backup_results')->where('id', $repeat['id'])->value('content_sha256'));
+        $changed = $capture("configure router\nexit all\n# Finished Wednesday\n");
+        self::assertSame('success', $changed['status']);
+        self::assertArrayNotHasKey('change', $changed);
+        self::assertSame('unchanged', $capture("# Generated Thursday\nconfigure router\nexit all\n")['status']);
+    }
+
+    public function testLastConfirmedChangeSurvivesUnchangedAttemptsAndRetentionWithoutEmail(): void {
+        $store = new BackupStore();
+        $capture = fn($text) => $this->capture($store, $text, limit: 1, password: 'fixture-password', alerts: false);
+        $capture("hostname first\n");
+        self::assertSame('No previous archive retained', $store->findDownload(12)->archive_reason);
+        self::assertTrue($store->lastConfigurationChanges([12])->isEmpty());
+        $change = $capture("hostname second\n");
+        self::assertArrayNotHasKey('change', $change);
+        self::assertSame('Configuration changed', $store->findDownload(12)->archive_reason);
+        self::assertNotNull($store->findDownload(12)->configuration_changed_at);
+        DB::table('device_backup_results')->where('id', $change['id'])->update(['configuration_changed_at' => '2027-01-01 11:12:13']);
+        self::assertSame('unchanged', $capture("hostname second\nntp clock-period 101\n")['status']);
+        self::assertNull($store->latestAttempts([12])[12]->archive_reason);
+        $this->capture($store, 'cannot compare', limit: 1, password: 'wrong password', alerts: false);
+        self::assertNull($store->findDownload(12, $change['id']));
+        self::assertSame('Review required (text comparison unavailable)', $store->findDownload(12)->archive_reason);
+        self::assertSame([12 => '2027-01-01 11:12:13'], $store->lastConfigurationChanges([12, 18])->all());
+    }
+
+    public function testUploadCannotDisplaceCollectedComparisonOrWeeklySnapshot(): void {
+        $store = new BackupStore();
+        $first = $this->capture($store, 'hostname original', limit: 1);
+        [$zip, $metadata] = $this->backupFixture($store);
+        $metadata['profile'] = 'upload';
+        $metadata['content_sha256'] = hash('sha256', 'manual');
+        $upload = $store->recordUpload($metadata, $zip, 1)['id'];
+        self::assertSame([$first['id']], $store->recentDownloads(12)->pluck('id')->all());
+        self::assertSame('unchanged', $this->capture($store, 'hostname original', limit: 1)['status']);
+        $changed = $this->capture($store, 'hostname different', limit: 2, password: 'fixture-password');
+        self::assertSame('Configuration changed', $changed['change']);
+        $repeat = $store->recordUpload($metadata, $zip, 1);
+        self::assertSame('unchanged', $repeat['status']);
+        self::assertSame([$changed['id'], $first['id']], $store->recentDownloads(12)->pluck('id')->all());
+        self::assertNotNull($store->findDownload(12, $upload));
+        $week = $store->weeklySnapshots(now('UTC')->subWeek(), now('UTC')->addMinute())->get(12);
+        self::assertSame($changed['id'], $week['latest']->id);
+        self::assertSame($first['id'], $week['previous']->id);
+    }
+
+    private function capture(BackupStore $store, string $configuration, int $limit = 2, int $device = 12, ?string $password = null, string $profile = 'ios', bool $alerts = true): array {
         $run = $store->start();
         $source = $this->path("capture-$run.txt");
         $archive = $this->path("capture-$run.zip");
@@ -305,8 +365,8 @@ final class BackupStoreTest extends DatabaseTestCase {
 
         return $store->recordCapture([
             'run_id' => $run, 'device_id' => $device, 'hostname' => 'router.example.test',
-            'profile' => 'ios', 'status' => 'success', 'sha256' => $checksum, 'archive_bytes' => filesize($archive),
-            'content_sha256' => Archives::captureFingerprint(['running-config.txt' => $source]),
-        ], $archive, $limit, $password);
+            'profile' => $profile, 'status' => 'success', 'sha256' => $checksum, 'archive_bytes' => filesize($archive),
+            'content_sha256' => Archives::captureFingerprint(['running-config.txt' => $source], $profile),
+        ], $archive, $limit, $password, alerts: $alerts);
     }
 }

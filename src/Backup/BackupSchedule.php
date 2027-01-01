@@ -2,6 +2,7 @@
 
 namespace DRP\DeviceBackups\Backup;
 
+use Carbon\CarbonImmutable;
 use Cron\CronExpression;
 use DateTimeInterface;
 
@@ -34,6 +35,8 @@ final readonly class BackupSchedule {
         public array $days,
         public string $time,
         public string $timezone,
+        public int $graceMinutes = 60,
+        public int $queueMinutes = 15,
     ) {
     }
 
@@ -51,7 +54,19 @@ final readonly class BackupSchedule {
             return new self((bool) config('device-backups.scheduled'), [5], '18:00', 'America/Chicago');
         }
 
-        return new self($schedule['enabled'], $schedule['days'], $schedule['time'], $schedule['timezone']);
+        return new self($schedule['enabled'], $schedule['days'], $schedule['time'], $schedule['timezone'],
+            (int) ($schedule['grace_minutes'] ?? 60), (int) ($schedule['queue_minutes'] ?? 15));
+    }
+
+    /** Most recent scheduled start whose grace period has elapsed, in UTC. */
+    public function dueSince(): ?CarbonImmutable {
+        if (!$this->enabled) {
+            return null;
+        }
+
+        $cutoff = CarbonImmutable::now('UTC')->subMinutes($this->graceMinutes)->setTimezone($this->timezone);
+        $previous = (new CronExpression($this->expression()))->getPreviousRunDate($cutoff, 0, true, $this->timezone);
+        return CarbonImmutable::instance($previous)->utc();
     }
 
     /**

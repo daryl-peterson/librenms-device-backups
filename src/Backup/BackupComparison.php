@@ -189,12 +189,31 @@ final class BackupComparison {
             throw new BackupFailure('The configuration is not UTF-8 text.');
         }
 
+        return self::normalize($text, $result->profile);
+    }
+
+    /** Apply the same noise filters before fingerprinting and before rendering a diff. */
+    public static function normalize(#[\SensitiveParameter] string $text, string $profile): string {
         $text = str_replace("\r\n", "\n", $text);
-        if ($result->profile === 'timos') {
+        if ($profile === 'timos') {
             $text = self::stripTimosFooter($text);
         }
 
         return preg_replace('/^(?:(?i:\h*(?:no\h+)?ntp\h+clock-period)(?=\h|\n|\z)|# Built on|# Generated )[^\n]*(?:\n|\z)/m', '', $text);
+    }
+
+    /** Recheck captures saved with the old fingerprint rules before storing a duplicate. */
+    public static function matchesSwitchCapture(
+        BackupStore $store, object $previous, string $fingerprint, #[\SensitiveParameter] string $password
+    ): bool {
+        $member = Target::archiveMember($previous->profile);
+        try {
+            $text = self::readConfig($store, $previous, $member, $password);
+            return Archives::switchFingerprint($member, $text) === $fingerprint;
+        } catch (BackupFailure) {
+            // Keep the fresh archive if the previous one cannot be verified or compared.
+            return false;
+        }
     }
 
     public static function stripTimosFooter(string $text): string {

@@ -57,7 +57,7 @@
                     $available = $result->status === 'success' && $result->sha256 && $result->archive_bytes > 0;
                     $editor = $canManage && $available && isset($result->archive_protected);
                     $tags = array_filter(explode(',', $result->archive_tags ?? ''), 'strlen');
-                    $hasDetails = $result->status === 'failed' || filled($result->error)
+                    $hasDetails = filled($result->archive_reason ?? null) || $result->status === 'failed' || filled($result->error)
                         || $tags !== [] || filled($result->archive_notes ?? null)
                         || ($result->baseline_device_id ?? false) || ($result->archive_protected ?? false);
                     $detailsId = $hasDetails ? 'backup-details-' . $result->id : null;
@@ -152,6 +152,9 @@
                     <tr id="{{ $detailsId }}" hidden>
                         <td colspan="{{ count($columns) }}">
                             <strong>Backup details</strong>
+                            @if (filled($result->archive_reason ?? null))
+                                <div><strong>Archive reason</strong> · {{ $result->archive_reason }}</div>
+                            @endif
                             @if ($result->status === 'failed' || filled($result->error))
                                 <div style="white-space: pre-wrap; overflow-wrap: anywhere">{{ filled($result->error) ? $result->error : 'No error details were recorded.' }}</div>
                             @endif

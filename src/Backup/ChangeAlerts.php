@@ -7,6 +7,8 @@ use LibreNMS\Util\Mail;
 use Throwable;
 
 final class ChangeAlerts {
+    public const CONFIGURATION_CHANGED = 'Configuration changed';
+
     public static function inspect(
         BackupStore $store,
         object $previous,
@@ -19,7 +21,7 @@ final class ChangeAlerts {
 
         try {
             return BackupComparison::hasChanges($store, $previous, $current, $password)
-                ? 'Configuration changed' : null;
+                ? self::CONFIGURATION_CHANGED : null;
         } catch (Throwable) {
             // A comparison failure must not turn a verified backup into a failed capture.
             return 'Review required (text comparison unavailable)';

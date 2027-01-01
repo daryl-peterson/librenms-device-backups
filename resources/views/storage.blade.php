@@ -36,6 +36,7 @@
             </div>
             <p>{{ number_format($percent, 1) }}% of archive storage is protected.</p>
         @endif
+        @include($plugin->name . '::partials.queue-warnings')
         <h4 @if ($queued) data-backup-pending @endif>Archive integrity</h4>
         <p class="{{ $failed ? 'alert alert-danger' : '' }}">
             <strong>{{ number_format($failed) }} failed</strong> · {{ number_format($checked - $failed) }} passed ·

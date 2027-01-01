@@ -62,6 +62,15 @@
                 </dd>
             </div>
         </dl>
+        @if ($overdueCount)
+            <div class="alert alert-warning" role="status">
+                <a class="alert-link" href="{{ route($plugin->name . '.backups.devices', ['overdue' => 1]) }}">
+                    Overdue backups · {{ number_format($overdueCount) }} {{ $overdueCount === 1 ? 'device' : 'devices' }}
+                </a>
+                · These devices missed their scheduled backup and the grace period has passed.
+            </div>
+        @endif
+        @include($plugin->name . '::partials.queue-warnings')
         <fieldset>
             <legend style="border: 0px; font-size: 1.1em; font-weight: 600; margin-bottom: var(--form-space);">Backup Runs
             </legend>

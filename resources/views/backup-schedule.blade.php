@@ -60,6 +60,20 @@
                 </select>
             </div>
 
+            <fieldset class="form-group">
+                <legend>Dashboard warnings</legend>
+                <div class="form-group">
+                    <label for="grace-minutes">Backup grace period (minutes)</label>
+                    <input class="form-control" id="grace-minutes" name="grace_minutes" type="number" min="0" max="1440"
+                        value="{{ old('grace_minutes', $schedule->graceMinutes) }}" required>
+                    <p class="help-block">After each scheduled start, allow this much time for a successful or unchanged capture. Pausing the schedule turns off overdue warnings.</p>
+                </div>
+                <label for="queue-minutes">Queue warning after (minutes)</label>
+                <input class="form-control" id="queue-minutes" name="queue_minutes" type="number" min="1" max="1440"
+                    value="{{ old('queue_minutes', $schedule->queueMinutes) }}" required>
+                <p class="help-block">Warn when backup requests, integrity checks or SFTP transfers are past due, even if scheduled backups are paused.</p>
+            </fieldset>
+
             <button type="submit" class="btn btn-primary">Save Schedule</button>
         </form>
     @endcomponent

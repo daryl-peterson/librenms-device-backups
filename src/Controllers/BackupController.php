@@ -72,6 +72,8 @@ final class BackupController extends Controller {
         $pname = $this->plugin->name;
 
         try {
+            $settings = PluginData::getSettings();
+            $schedule = BackupSchedule::fromSettings($settings);
             $profiles = $store->resultProfiles();
             $profile = $request->query('profile');
             $profile = in_array($profile, $profiles, true) ? $profile : null;
@@ -79,6 +81,9 @@ final class BackupController extends Controller {
             return view($pname . '::backup-status', [
                 'plugin' => $this->plugin,
                 'summary' => $store->statusSummary(),
+                'overdueCount' => $store->overdueDevices($schedule)->count(),
+                'queueMinutes' => $schedule->queueMinutes,
+                'queueWarnings' => $store->queueWarnings($schedule->queueMinutes, !empty($settings[OffsiteSftp::SETTINGS_KEY]['enabled'])),
                 'runs' => $store->runs(),
                 'results' => $store->results(
                     run: $run, status: $status, search: $search, sort: $sort, direction: $direction, profile: $profile,
@@ -110,18 +115,25 @@ final class BackupController extends Controller {
         $store = $this->store();
         $search = $this->searchTerm($request->query('search'));
         $direction = $request->query('direction') === 'desc' ? 'desc' : 'asc';
-        $inventory = Target::inventory($search)->withExists([
-            'attribs as backup_enrolled' => fn($query) => $query->where('attrib_type', Target::ATTRIBUTE),
-        ])->reorder()->orderByRaw('LOWER(hostname) ' . $direction)->orderBy('device_id')->simplePaginate(25)->withQueryString();
-
+        $onlyOverdue = $request->boolean('overdue');
         try {
+            $overdue = $store->overdueDevices(BackupSchedule::fromSettings(PluginData::getSettings()));
+            $inventory = Target::inventory($search)->withExists([
+                'attribs as backup_enrolled' => fn($query) => $query->where('attrib_type', Target::ATTRIBUTE),
+            ])->when($onlyOverdue, fn($query) => $query->whereIntegerInRaw('device_id', $overdue->keys()))
+                ->reorder()->orderByRaw('LOWER(hostname) ' . $direction)->orderBy('device_id')
+                ->simplePaginate(25)->withQueryString();
+
             $deviceIds = $inventory->getCollection()->modelKeys();
             $pname = $this->plugin->name;
 
             return view($pname . '::backup-devices', [
                 'plugin' => $this->plugin,
                 'devices' => $inventory,
+                'overdue' => $overdue,
+                'onlyOverdue' => $onlyOverdue,
                 'attempts' => $store->latestAttempts($deviceIds),
+                'lastChanges' => $store->lastConfigurationChanges($deviceIds),
                 'pendingRequests' => $requests->pendingFor($deviceIds),
                 'search' => $search,
                 'direction' => $direction,
@@ -160,7 +172,8 @@ final class BackupController extends Controller {
                 'results' => $results,
                 'sort' => $sort,
                 'direction' => $direction,
-                'latest' => $archives->first(),
+                'latest' => $store->findDownload($device),
+                'lastChange' => $store->lastConfigurationChanges([$device])->get($device),
                 'isWeb600' => $model !== null && Target::isWeb600($model),
                 'latestProgramming' => $store->latestWeb600Programming($device),
                 'audit' => $store->auditLog($device),
@@ -287,6 +300,7 @@ final class BackupController extends Controller {
         $redirect = $request->query('from') === 'devices'
             ? redirect()->route('device-backups.backups.devices', [
                 'search' => $search !== '' ? $search : null,
+                'overdue' => $request->boolean('overdue') ? 1 : null,
                 'page' => filter_var($request->query('page'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 2]]) ?: null,
                 'direction' => $request->query('direction') === 'desc' ? 'desc' : null,
             ])
@@ -461,6 +475,8 @@ final class BackupController extends Controller {
         $store = $this->store();
         try {
             $usage = $store->storageByDevice();
+            $schedule = BackupSchedule::fromSettings(PluginData::getSettings());
+            $warnings = $store->queueWarnings($schedule->queueMinutes, false);
         } catch (QueryException) {
             return $this->backupDatabaseSettings();
         }
@@ -480,6 +496,8 @@ final class BackupController extends Controller {
             'devices' => $devices,
             'search' => $search,
             'deviceCount' => $usage->count(),
+            'queueMinutes' => $schedule->queueMinutes,
+            'queueWarnings' => array_intersect_key($warnings, ['Integrity checks' => true]),
             'bytes' => $usage->sum('bytes'),
             'archives' => $usage->sum('archives'),
             'protectedBytes' => $usage->sum('protected_bytes'),

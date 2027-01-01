@@ -4,7 +4,7 @@ Device Backups is a LibreNMS plugin for backing up network device configurations
 
 [Project site](https://daryl-peterson.github.io/librenms-device-backups/) · [Setup and usage guide](https://daryl-peterson.github.io/librenms-device-backups/guide.html)
 
-**New in v0.2.27** · [Send encrypted ZIPs off-site over SFTP](#off-site-sftp-backups), filter attempts by profile, and ignore Nokia 7750 completion timestamps. Run the backup database migrations after upgrading.
+**New in v0.2.28** · [Find overdue backups and delayed queues](#overdue-backups-and-queue-warnings), see why archives were saved, and [track confirmed configuration changes](#backup-history). After upgrading, open **Settings → Run Migrations**.
 
 ## License & Support
 
@@ -48,7 +48,7 @@ Linked checkouts and Git working trees support checks only. Update them from the
 
 ## Configure the backup database and archive password
 
-**Upgrading to v0.2.27?** Open **Device Backups → Settings** and click **Run Migrations** before resuming backups. The migration adds the off-site queue fields to the backup database. The LibreNMS scheduler processes queued backups, integrity checks, and SFTP transfers.
+**Upgrading to v0.2.28?** Open **Device Backups → Settings** and click **Run Migrations** before resuming backups. The latest migration adds archive reasons and configuration change detection times. Existing attempts keep their original history. The LibreNMS scheduler processes queued backups, integrity checks, and SFTP transfers.
 
 1. Open **Device Backups → Settings** and enter the credentials for the separate MySQL or MariaDB database. Click **Test and Save Settings**. The plugin saves the credentials after it verifies the connection.
 2. Click **Run Migrations** to apply the pending Device Backups migrations to the saved database. The database user needs permission to create and alter the plugin tables and indexes. This completes database setup and enables backup functions.
@@ -106,6 +106,7 @@ For switch profiles that require a **CLI Hostname**, enter the hostname from the
 Open **Device Backups → Status**. The first three cards summarize attempts in runs that finished in the past seven days, regardless of table filters or pagination. **Success rate** includes successful and unchanged attempts. A dash means there were no completed attempts. **Failed backups** and **Unchanged configs** show separate counts. **Last successful run** links to the most recent successful run, even if it was over a week ago.
 
 - **Run** opens the attempts for that run. Hover over a manual run number to see the device ID. The selected run details link to its device history.
+- **Backup details** opens when you click an expandable status badge in Backup Attempts or Backup History. For newly saved archives, **Archive reason** explains why a copy was kept, such as a confirmed configuration change, no previous retained archive, a manual upload or a failed integrity check on the previous copy.
 - **Duration** shows elapsed time between Started and Finished. Unfinished runs show a dash.
 - **Success**, **No change** and **Failed** counts link to the matching attempts. Choosing a nonzero count clears the search so you see every match for that run. Use **Clear Filters** to return to all attempts.
 - **Report Email** uses an envelope and **Change Alert** uses a bell. Hover over either for the delivery status. Green means sent, yellow means unconfigured and gray means pending. Red means no message was sent or delivery failed. Check the tooltip to tell which. A manual run can skip the scheduled report, and a run with no changes can skip an alert.
@@ -122,6 +123,14 @@ Open **Device Backups → Status**. The first three cards summarize attempts in 
 ![Backup schedule with days, time, time zone and next run](screenshots/backup-schedule.png)
 
 *Choose when backups run for enrolled, enabled devices.*
+
+### Overdue backups and queue warnings
+
+Open **Schedule → Dashboard warnings** to adjust the backup grace period (60 minutes by default) and queue warning threshold (15 minutes by default).
+
+- **Status** links to the **By Device → Overdue** list. An enabled, enrolled device is overdue if it has no successful or unchanged collection since the most recent scheduled start whose grace period has passed. This uses the schedule’s days and time zone. A successful on-demand collection counts. A file upload does not. Newly enrolled devices without a capture appear until their first successful collection. Pausing scheduled backups hides overdue warnings.
+- **Status** shows the count and oldest due time for delayed backup requests, integrity checks and enabled off-site SFTP transfers. **Storage** also shows delayed integrity checks. Queue warnings remain active when scheduled backups are paused. SFTP retry delays only count after the next retry is due.
+- A warning means work has waited past the threshold. Large batches can still be progressing. If the counts stop falling, check the LibreNMS scheduler. These warnings appear in the dashboard and do not send email.
 
 ### Auto-refresh
 
@@ -188,6 +197,10 @@ Scheduled report emails include a seven-day summary and a link to the authentica
 
 ## Backup history
 
+On **By Device**, hover over the clock beside **Latest Attempt** or click or tap it to reveal the last confirmed configuration change in your local time. The clock appears only after a text comparison detects a change. **Backup History** shows the same time above the actions, or a dash when no change has been confirmed.
+
+This is when the plugin detected a change during collection. The device may have been edited earlier. Tracking starts after migration and works with email alerts disabled. First captures, manual uploads, integrity replacements, failed comparisons and **No change** attempts leave the time alone. Removing an archive does not erase the detection time from attempt history.
+
 Open **Device Backups → By Device → Backup History**. In the **Archive** column, hover over a button for its action and archive ID.
 
 | Button | Action |
@@ -218,7 +231,7 @@ Backup History and Weekly Report use the same side-by-side view. **From** appear
 - **Stack lines** puts the two versions one above the other for long commands. Narrow screens use this layout automatically.
 - **Full unified diff** expands the complete text comparison. If the preview is truncated, the displayed counts cover only the first 3,001 diff lines.
 
-Line numbers refer to the filtered configurations. Comparisons omit `ntp clock-period` commands and lines beginning with `# Built on` or `# Generated `. Nokia 7750 (TiMOS) comparisons and change detection also ignore `# Finished` timestamps. The original timestamp remains inside the ZIP. The first backup after this upgrade may save a fresh copy because earlier archives used a different fingerprint. Recognized secrets appear as `[redacted]`. Review the output before sharing or printing it.
+Line numbers refer to the filtered configurations. Comparisons omit `ntp clock-period` commands and lines beginning with `# Built on` or `# Generated `. Nokia 7750 (TiMOS) comparisons and change detection also ignore `# Finished` timestamps. The original timestamp remains inside the ZIP. Switch backups use the same filters and normalize CRLF line endings before deciding whether to show **No change**. The plugin checks older fingerprints against the previous retained configuration when possible. If it cannot safely compare that archive, it keeps the fresh copy. Historical attempts retain their original status. Recognized secrets appear as `[redacted]`. Review the output before sharing or printing it.
 
 ![Backup Comparison showing the side-by-side controls](screenshots/backup-comparison.png)
 
@@ -270,7 +283,7 @@ In **Backup History**, open **Manage archive** beside a download. Save comma-sep
 
 ## Upload a backup
 
-To save a configuration you exported yourself, open **Device Backups → By Device**, click **Backup History** for that device, and use **Upload Backup**. The device can be in LibreNMS without SSH enrollment. Device Backups stores the original file inside a verified encrypted ZIP and applies its regular backup retention.
+To save a configuration you exported yourself, open **Device Backups → By Device**, click **Backup History** for that device, and use **Upload Backup**. The device can be in LibreNMS without SSH enrollment. Device Backups stores the original file inside a verified encrypted ZIP and applies the configured retention limit separately to uploads and collected backups. For example, a limit of 10 can retain 10 uploads and 10 collected backups per device, plus protected copies. Uploads remain downloadable in history. Change detection, **Compare Latest with Previous**, change alerts and weekly reports skip uploaded files.
 
 ### Sensaphone WEB600
 

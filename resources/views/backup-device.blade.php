@@ -3,6 +3,7 @@
 @section('content')
     @component($plugin->name . '::layouts.panel', ['wide' => true, 'plugin' => $plugin, 'refreshView' => 'backup-device'])
         <h3>{{ $hostname }} <small>Device #{{ $deviceId }}</small></h3>
+        <p>Last configuration change detected · {{ \DRP\DeviceBackups\Helper::localTime($lastChange, 'Y-m-d H:i:s T') }}</p>
         @include($plugin->name . '::layouts.flash-messages')
         <div class="backup-history-actions">
             @if ($latest)
@@ -21,7 +22,7 @@
                 </a>
             @endif
             @if ($canCompare)
-                <a class="btn btn-default" title="Compare Latest with Previous" aria-label="Compare Latest with Previous"
+                <a class="btn btn-default" title="Compare Latest with Previous (collected backups only)" aria-label="Compare Latest with Previous"
                     href="{{ route($plugin->name . '.backups.compare', ['device' => $deviceId]) }}">
                     <i class="fa fa-columns fa-lg" aria-hidden="true"></i>
                 </a>

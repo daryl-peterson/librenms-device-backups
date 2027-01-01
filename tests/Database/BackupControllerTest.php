@@ -181,6 +181,9 @@ final class BackupControllerTest extends PluginTestCase {
         $store->record($data, $file);
         $foreign = $store->record(array_replace($data, ['device_id' => $id + 1]), $file);
         $this->user->username = 'network-admin';
+        DB::table('device_backup_results')->where('id', $first)->update([
+            'archive_reason' => 'Configuration changed', 'configuration_changed_at' => '2027-01-01 11:12:13',
+        ]);
         $store->manageArchive($this->user, $id, $first, 'baseline');
         $store->manageArchive($this->user, $id, $first, 'notes', notes: 'Approved <change>');
         $controller = new BackupController();
@@ -216,6 +219,11 @@ final class BackupControllerTest extends PluginTestCase {
         self::assertStringContainsString('Notes added', $html);
 
         $this->session->put('preferences.timezone', 'UTC');
+        $devices = $controller->devices($this->request(), new ManualBackupRequests())->render();
+        self::assertStringContainsString('title="Last configuration change detected · 2027-01-01 11:12:13 UTC"', $devices);
+        $history = $controller->history($id, new ManualBackupRequests())->render();
+        self::assertStringContainsString('Last configuration change detected · 2027-01-01 11:12:13 UTC', $history);
+        self::assertStringContainsString('Archive reason</strong> · Configuration changed', $history);
         foreach ([true => 'success', false => 'danger'] as $passed => $color) {
             DB::table('device_backup_results')->where('id', $first)->update([
                 'integrity_checked_at' => '2026-12-26 10:15:30', 'integrity_passed' => $passed,

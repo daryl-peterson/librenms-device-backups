@@ -64,22 +64,27 @@ final class Archives {
         return self::zipFiles($target, [$member => $source], $password);
     }
 
+    public static function switchFingerprint(string $member, #[\SensitiveParameter] string $normalized): string {
+        return hash('sha256', pack('N', strlen($member)) . $member . hash('sha256', $normalized, true));
+    }
+
     /** Fingerprint the captured member names and contents before ZIP encryption. */
     public static function captureFingerprint(array $sources, ?string $profile = null): string {
+        if (count($sources) === 1 && in_array($profile, Target::SWITCHES, true)
+            && array_key_first($sources) === Target::archiveMember($profile)) {
+            $member = array_key_first($sources);
+            $text = file_get_contents($sources[$member]);
+            if ($text === false) {
+                throw new BackupFailure('Could not read the capture for change detection.');
+            }
+            return self::switchFingerprint($member, BackupComparison::normalize($text, $profile));
+        }
+
         ksort($sources, SORT_STRING);
         $capture = hash_init('sha256');
         foreach ($sources as $member => $path) {
             if ($member === Target::CONFIG_EXPORTS['netonix']) {
                 hash_update($capture, pack('N', strlen($member)) . $member . NetonixArchive::fingerprint($path));
-                continue;
-            }
-            if ($profile === 'timos' && $member === Target::archiveMember('timos')) {
-                $text = file_get_contents($path);
-                if ($text === false) {
-                    throw new BackupFailure('Could not read the capture for change detection.');
-                }
-                $digest = hash('sha256', BackupComparison::stripTimosFooter($text), true);
-                hash_update($capture, pack('N', strlen($member)) . $member . $digest);
                 continue;
             }
             // A gzip wrapper can change without changing the captured tar archive.

@@ -81,6 +81,8 @@ final class BackupScheduleController extends Controller {
             'days.*' => ['required', 'integer', 'distinct', 'between:0,6'],
             'time' => ['required', 'date_format:H:i'],
             'timezone' => ['required', 'timezone'],
+            'grace_minutes' => ['sometimes', 'required', 'integer', 'between:0,1440'],
+            'queue_minutes' => ['sometimes', 'required', 'integer', 'between:1,1440'],
         ], [
             'days.required' => 'Select at least one day.',
         ], [
@@ -90,7 +92,8 @@ final class BackupScheduleController extends Controller {
 
         $days = array_map('intval', array_values($data['days']));
         sort($days);
-        $schedule = new BackupSchedule((bool) $data['enabled'], $days, $data['time'], $data['timezone']);
+        $schedule = new BackupSchedule((bool) $data['enabled'], $days, $data['time'], $data['timezone'],
+            (int) ($data['grace_minutes'] ?? 60), (int) ($data['queue_minutes'] ?? 15));
 
         try {
             $saved = $settings->saveSchedule($schedule);

@@ -298,6 +298,8 @@ class PluginSettings {
                 'days' => $schedule->days,
                 'time' => $schedule->time,
                 'timezone' => $schedule->timezone,
+                'grace_minutes' => $schedule->graceMinutes,
+                'queue_minutes' => $schedule->queueMinutes,
             ];
 
             return $settings;
